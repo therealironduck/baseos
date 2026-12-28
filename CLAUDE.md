@@ -96,6 +96,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - The messages `hello`, `manifest` and `file` must stay compatible, because old and new releases talk to each other during a rollout.
 - On a device, everything lives in `/baseos`: `releases/<commit>`, `boot.tbl` (boot state), `device.tbl` (program, name), `data/` (survives updates).
 - Messages are not signed yet: until roadmap step 2, any player with a modem could send fake updates.
+- `.github/workflows/tests.yml` runs `tests/run.sh` for every pull request and every push to `main`, with CraftOS-PC from its author's Ubuntu package source.
 - Run `tests/run.sh` after every change. The emulator implements CC 1.112, ATM10 ships a newer version. Emulator crashes are retried and reported; failed checks never are.
 
 ## Verified mod facts

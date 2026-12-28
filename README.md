@@ -1,5 +1,8 @@
 # BaseOS
 
+> [!NOTE]
+> This project is vibe coded: nearly all of the code is written by AI (Claude). It is a hobby project, so use it at your own risk.
+
 A ComputerCraft system for controlling and monitoring a whole Minecraft base in All the Mods 10. So far it can install itself and keep every computer up to date. See [CLAUDE.md](CLAUDE.md) for the project brief.
 
 ## Installing
@@ -35,6 +38,8 @@ tests/run.sh
 ```
 
 Runs emulated BaseOS networks in CraftOS-PC, which is fetched through Nix if it is not installed. Add part of a test's name to run only that one.
+
+GitHub Actions runs the same tests for every pull request and every push to `main`.
 
 ## Server config changes
 
