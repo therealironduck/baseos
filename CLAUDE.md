@@ -9,6 +9,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - The user sets goals and requirements. Claude leads the implementation and decides the technical details.
 - This is a hobby project for a server shared by friends. Take it seriously, but keep it fun and don't over-engineer.
 - Ask when a requirement is unclear. Don't ask about implementation details.
+- `main` only changes through pull requests, squash-merged, with the checks `Tests` and `commit-me` passing. Pull request titles follow Conventional Commits, e.g. `feat: add door client`. Renaming either check's job means updating the GitHub rule too.
 - Keep this file current when a decision changes.
 
 ## Goals
