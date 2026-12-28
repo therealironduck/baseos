@@ -24,7 +24,6 @@ local function draw(ctx, device, status)
 end
 
 return function(ctx, device)
-  error("deliberately broken for the rollback test", 0)
   local status = {}
   ui.setup()
   parallel.waitForAny(
