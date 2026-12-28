@@ -1,0 +1,312 @@
+-- The main server: hands out releases, runs rollouts and shows the console.
+local config = require("config")
+local files = require("lib.files")
+local github = require("lib.github")
+local net = require("lib.net")
+local releases = require("lib.releases")
+local sha1 = require("lib.sha1")
+local ui = require("lib.ui")
+local Rollout = require("server.rollout")
+
+local CHUNK = 16 * 1024
+local HELP = "update, rollback, approve <id>, retry <id>"
+
+return function(ctx, device)
+  local dataDir = fs.combine(ctx.base, "data")
+  local devicesFile = fs.combine(dataDir, "devices.tbl")
+  local rolloutFile = fs.combine(dataDir, "rollout.tbl")
+  local logFile = fs.combine(dataDir, "server.log")
+  local lines, jobs = {}, {}
+  local busy, modems, heardDevice = nil, 0, false
+  local lastSave = 0
+
+  local function log(level, text)
+    lines[#lines + 1] = { level = level, text = text }
+    if #lines > 50 then table.remove(lines, 1) end
+    pcall(function()
+      if fs.exists(logFile) and fs.getSize(logFile) > 20000 then
+        fs.delete(logFile .. ".old")
+        fs.move(logFile, logFile .. ".old")
+      end
+      if not fs.exists(dataDir) then fs.makeDir(dataDir) end
+      local file = fs.open(logFile, "a")
+      file.writeLine(os.date("!%Y-%m-%d %H:%M:%S ") .. level:upper() .. " " .. text)
+      file.close()
+    end)
+    os.queueEvent("baseos_status")
+  end
+
+  local rollout = Rollout.new({
+    now = function() return os.epoch("utc") end,
+    config = config, log = log, version = ctx.version,
+    devices = files.loadTable(devicesFile), state = files.loadTable(rolloutFile),
+  })
+
+  local function save(force)
+    if not (rollout.dirty or force) then return end
+    rollout.dirty = false
+    files.saveTable(rolloutFile, rollout.state)
+    files.saveTable(devicesFile, rollout.devices)
+    lastSave = os.epoch("utc")
+  end
+
+  -- Requests from devices -------------------------------------------------
+
+  local handlers = {}
+
+  function handlers.hello(id, body)
+    heardDevice = true
+    local update = rollout:hello(id, body)
+    if ctx.trial then update = nil end
+    save()
+    os.queueEvent("baseos_status")
+    return { update = update }
+  end
+
+  function handlers.manifest(_, body)
+    local version = body.version or rollout.state.target
+    local manifest = type(version) == "string" and version:match("^%x+$")
+      and releases.manifest(ctx.releases, version)
+    if not manifest then error("the server does not have this version", 0) end
+    return manifest
+  end
+
+  local cachedKey, cachedData
+  function handlers.file(id, body)
+    rollout:touch(id)
+    local manifest = handlers.manifest(id, body)
+    if not manifest.files[body.path] then error("unknown file", 0) end
+    local key = manifest.version .. "/" .. body.path
+    if cachedKey ~= key then
+      cachedKey, cachedData = key, files.read(fs.combine(ctx.releases, key))
+    end
+    if not cachedData then cachedKey = nil error("file is missing on the server", 0) end
+    local offset = tonumber(body.offset) or 0
+    return { data = cachedData:sub(offset + 1, offset + CHUNK) }
+  end
+
+  local function network()
+    while true do
+      local _, _, channel, _, raw = os.pullEvent("modem_message")
+      local message = channel == net.SERVER and net.decode(raw)
+      local handler = message and message.id and handlers[message.t]
+      if handler and type(message.body) == "table" then
+        local ok, result = pcall(handler, message.from, message.body)
+        net.send(net.channel(message.from), {
+          t = "reply", id = message.id,
+          body = ok and result or nil, err = not ok and tostring(result) or nil,
+        })
+      end
+    end
+  end
+
+  -- The server's own version ----------------------------------------------
+
+  -- Like every device, a new server release must prove it can receive updates.
+  local function checkSelf()
+    if modems == 0 then return "no modem attached" end
+    if rollout.state.phase ~= "revert" then
+      local manifest = releases.manifest(ctx.releases, ctx.version)
+      local ok, data = pcall(github.file, ctx.version, "main.lua")
+      if not ok then return data end
+      if sha1.gitBlob(data) ~= manifest.files["main.lua"].sha then return "GitHub check failed" end
+      local found, err = pcall(github.latest)
+      if not found and not tostring(err):find("limit", 1, true) then return err end
+    end
+    if rollout.state.expectDevices and not heardDevice then return "no device can reach the server" end
+  end
+
+  local function maintain()
+    while ctx.trial do
+      local problem = checkSelf()
+      if problem then ctx.note(problem) sleep(3) else ctx.confirm() end
+    end
+    if ctx.failed then rollout:serverFailed(ctx.failed.version, ctx.failed.reason) end
+    rollout:serverReady(ctx.version)
+    save()
+    while true do
+      local target = rollout.state.target
+      local gaveUp = ctx.failed and ctx.failed.version == target
+      if target ~= ctx.version and not gaveUp then
+        save(true)
+        if releases.isIntact(ctx.releases, target) then ctx.activate(target) end
+        log("alert", "Release " .. target:sub(1, 7) .. " is damaged on the server")
+        rollout:serverFailed(target, "release is damaged")
+        ctx.reportFailure(target, "download", "release is damaged")
+      end
+      rollout:tick()
+      save(os.epoch("utc") - lastSave > 60000)
+      sleep(1)
+    end
+  end
+
+  -- Commands --------------------------------------------------------------
+
+  local function pokeDevices()
+    for id in pairs(rollout.devices) do net.send(net.channel(id), { t = "poke" }) end
+  end
+
+  local commands = {}
+
+  function commands.update(option)
+    busy = "Checking GitHub"
+    local version = github.latest()
+    local state = rollout.state
+    if version == state.target then return "Already up to date (" .. version:sub(1, 7) .. ")" end
+    if state.phase ~= "idle" then error("an update is already running", 0) end
+    if state.bad[version] and option ~= "force" then
+      local _, reason = rollout:start(version)
+      error(reason, 0)
+    end
+    busy = "Downloading " .. version:sub(1, 7)
+    releases.prune(ctx.releases, { ctx.version, state.target, state.previous })
+    releases.install(ctx.releases, github.manifest(version), function(path)
+      ctx.alive()
+      local data = github.file(version, path)
+      -- Catch typing mistakes before any computer runs the release.
+      if path:find("%.lua$") then
+        local ok, err = load(data, "=" .. path)
+        if not ok then error("release rejected, " .. err, 0) end
+      end
+      return data
+    end, ctx.version)
+    local ok, err = rollout:start(version, option == "force")
+    if not ok then error(err, 0) end
+    ctx.failed = nil -- an earlier failure must not block a forced second attempt
+  end
+
+  function commands.rollback()
+    local ok, err = rollout:rollback()
+    if not ok then error(err, 0) end
+    pokeDevices()
+  end
+
+  function commands.approve(id)
+    local ok, err = rollout:approve(tonumber(id))
+    if not ok then error(err, 0) end
+    pokeDevices()
+    return "Approved"
+  end
+
+  function commands.retry(id)
+    local ok, err = rollout:retry(tonumber(id))
+    if not ok then error(err, 0) end
+    pokeDevices()
+    return "Will try again"
+  end
+
+  function commands.help() return HELP end
+
+  local function work()
+    while true do
+      while #jobs == 0 do os.pullEvent("baseos_job") end
+      local words = {}
+      for word in table.remove(jobs, 1):gmatch("%S+") do words[#words + 1] = word end
+      local command = commands[(words[1] or ""):lower()]
+      if command then
+        local ok, result = pcall(command, table.unpack(words, 2))
+        busy = nil
+        if result == "Terminated" then error(result, 0) end
+        if result then log(ok and "info" or "alert", tostring(result)) end
+        save()
+      elseif words[1] then
+        log("info", "Unknown command. Try: " .. HELP)
+      end
+      os.queueEvent("baseos_status")
+    end
+  end
+
+  -- When a rollout moves on, wake the devices instead of waiting for their next report.
+  local function wake()
+    local last
+    while true do
+      local phase = rollout.state.phase
+      if phase ~= last and not ctx.trial and phase ~= "server" and phase ~= "idle" then pokeDevices() end
+      last = phase
+      modems = net.open(net.SERVER)
+      ctx.alive()
+      sleep(1)
+    end
+  end
+
+  -- Console ---------------------------------------------------------------
+
+  local input = ""
+
+  local function draw()
+    local width, height = term.getSize()
+    local state = rollout.state
+    term.setCursorBlink(false)
+    ui.header("BASEOS SERVER", ctx.version:sub(1, 7) .. (ctx.trial and " testing" or ""))
+    local activity = busy or (state.phase ~= "idle" and "Rollout: " .. state.phase) or "Ready"
+    if modems == 0 then activity = "No modem attached" end
+    ui.text(2, 2, activity, modems == 0 and ui.color.bad or ui.color.accent, nil, width - 1)
+
+    local ids = {}
+    for id in pairs(rollout.devices) do ids[#ids + 1] = id end
+    -- Devices that need attention come first.
+    local rank = { failed = 1, ["approve?"] = 2, testing = 3, outdated = 4, offline = 5, ok = 6 }
+    table.sort(ids, function(a, b)
+      local ra = rank[rollout:describe(rollout.devices[a])]
+      local rb = rank[rollout:describe(rollout.devices[b])]
+      if ra ~= rb then return ra < rb end
+      return a < b
+    end)
+    local logRows = 5
+    local listRows = height - 4 - logRows
+    ui.text(2, 3, ("Devices: %d online, %d total"):format(rollout:onlineCount(), #ids), ui.color.dim, nil, width - 1)
+    for row = 1, listRows do
+      local id = ids[row]
+      local y = 3 + row
+      if not id then
+        ui.text(1, y, "", nil, nil, width)
+      elseif row == listRows and #ids > listRows then
+        ui.text(1, y, " ... and " .. (#ids - row + 1) .. " more", ui.color.dim, nil, width)
+      else
+        local entry = rollout.devices[id]
+        local status, color = rollout:describe(entry)
+        ui.text(1, y, (" %-4d %s"):format(id, entry.label or entry.program or "?"), nil, nil, width - 18)
+        ui.text(width - 17, y, (entry.version or "?"):sub(1, 7), ui.color.dim, nil, 9)
+        ui.text(width - 8, y, status, ui.color[color], nil, 9)
+      end
+    end
+    for row = 1, logRows do
+      local line = lines[#lines - logRows + row]
+      ui.text(1, height - 1 - logRows + row, line and " " .. line.text or "",
+        line and line.level == "alert" and ui.color.bad or ui.color.dim, nil, width)
+    end
+    local visible = input:sub(-(width - 4))
+    ui.text(1, height, " > " .. visible, ui.color.text, ui.color.panel, width)
+    term.setCursorPos(4 + #visible, height)
+    term.setCursorBlink(true)
+  end
+
+  local function console()
+    local previous = ""
+    while true do
+      draw()
+      local timer = os.startTimer(1)
+      while true do
+        local event, a = os.pullEvent()
+        if event == "timer" and a == timer or event == "baseos_status" or event == "term_resize" then break end
+        if event == "char" or event == "paste" then input = input .. a break end
+        if event == "key" then
+          if a == keys.backspace then input = input:sub(1, -2) break end
+          if a == keys.up then input = previous break end
+          if a == keys.enter or a == keys.numPadEnter then
+            if input ~= "" then
+              jobs[#jobs + 1], previous, input = input, input, ""
+              os.queueEvent("baseos_job")
+            end
+            break
+          end
+        end
+      end
+    end
+  end
+
+  ui.setup()
+  log("info", "Server started. Commands: " .. HELP)
+  modems = net.open(net.SERVER)
+  parallel.waitForAny(network, maintain, work, wake, console)
+end

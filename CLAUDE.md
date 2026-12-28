@@ -1,0 +1,134 @@
+# BaseOS
+
+BaseOS is a server/client system written in Lua for ComputerCraft (CC:Tweaked). It controls and monitors an entire Minecraft base in the modpack All the Mods 10 (ATM10, Minecraft 1.21.1, NeoForge). Play starts at the beginning of January 2027.
+
+Status: version one (installer, boot loader, updater, tests) works in the emulator. Not yet tested in ATM10.
+
+## How we work
+
+- The user sets goals and requirements. Claude leads the implementation and decides the technical details.
+- This is a hobby project for a server shared by friends. Take it seriously, but keep it fun and don't over-engineer.
+- Ask when a requirement is unclear. Don't ask about implementation details.
+- Keep this file current when a decision changes.
+
+## Goals
+
+- Control and monitor everything from anywhere: pocket computer, monitors and smart glasses (the AR goggles).
+- A server room with the main server and displays for production, errors and throughput.
+- One client computer per farm or function (farm, door, alarm, notification monitor, storage, ...). Each client manages its own job.
+- Scale to several hundred computers without having to visit them for maintenance.
+
+## Constraints
+
+- Unmodified ATM10 pack: no extra mods, and nothing players must install.
+- The user owns the Minecraft server, so server-side config changes are allowed. Use them where they help, and list each one in README.md with file, setting, value and reason.
+- Must run on CC:Tweaked. Plain Lua by default.
+- No web dashboard, Discord integration or other interface outside the game.
+- The GitHub repository will be public. Never commit secrets, keys or PINs.
+- Assume ender modems, AE2 and access to all dimensions from the start. About 80-90% of the system is in one dimension.
+
+## Requirements
+
+### Updates
+- One command updates everything: server, clients, pocket computers and other devices.
+- It installs the latest push to `main`, pinned to one commit so all devices run the same code. No tags or releases.
+- A broken update must never require visiting computers. Each device has a small, rarely changed boot loader, keeps the previous version, checks that the new one starts properly and otherwise rolls back by itself.
+- Roll out to a few devices first, then the rest. If the first ones fail, stop, keep everyone else on the old version and raise an alert with the error. Offline devices catch up when they return.
+- How a device handles updates is defined per program: ordinary farms may pause for a few seconds, risky machines need approval first.
+- Manual rollback is also possible.
+
+### Offline operation
+- Clients keep working when the server is down, even for a day. They store their configuration and permissions locally, buffer data and sync it later.
+- Clients resume their previous state after a restart. This is configurable per client. Risky machines such as reactors stay off until confirmed.
+
+### Clients and farms
+- Client software is reusable and configurable: the same mob farm program can run several mob farms. Values such as thresholds, items and redstone sides are configuration, never hard-coded.
+- A generic farm program covers the standard case, e.g. "redstone on until item X reaches amount Y". Special farms extend the base software with custom code.
+- Clients can be turned on and off, report throughput and expose their settings.
+- BaseOS makes automatic decisions based on configured rules, e.g. stock levels in AE2.
+- Every farm has two separate switches: enabled by the player, and wanted by the rules. It runs only if both are on, so switching a farm off always wins. No timed force mode.
+- If the AE2 stock level can't be read, a farm stops by default (configurable per farm) and sends an alert to the central dashboard, not to chat or glasses.
+- Later: start AE2 crafting jobs from a pocket computer. Guests only get approved items, with limits.
+
+### Events
+- Modular event system: the server can publish an event such as `lockdown`, and any client (doors, alarms, ...) can react to it.
+- Base-wide modes: `lockdown` for emergencies, and power saving, which turns off everything not marked essential. Each program defines whether it is essential (door security is, a mob farm isn't). No other modes planned.
+
+### Health
+- The server keeps a list of every client that has ever connected and checks their health. A missing client raises an alert.
+
+### Notifications
+- A notification center with configurable routing per alert: smart glasses, in-game chat (e.g. reactor emergency), pocket computers and notification monitors placed around the base.
+
+### Players and access
+- Two admins with full rights, the user included. They may remove each other; do whatever is simplest. Other players get reusable roles, per person and room, optionally with an expiry.
+- Rooms can be locked and unlocked by player. Players around the base are monitored. Not every room has a door.
+- Doors open automatically for allowed players and stay closed on failure. Players build a button or pressure plate on the inside. There is a lock-all and an unlock-all action.
+- Guests don't need a pocket computer.
+- Unknown players are logged, raise an alert and can trigger events.
+- Some functions are public, e.g. a feeding station or public monitors.
+- Each pocket computer is linked to one player. Dangerous actions also need a PIN.
+- Client computers are locked. To use one, a player picks their name from a list and approves the request on their pocket computer. A computer can also be unlocked remotely.
+- Locked computers still show live status; only controls and settings are locked. They relock after 5 minutes of inactivity or immediately from the pocket computer. Later: an action that locks all computers.
+- Lost pocket computers can be revoked and replaced. The main terminal in the server room allows this and all other admin work with an admin password. No recovery codes on pocket computers.
+
+### Security level
+- The goal is to stop friends from sending fake commands, not to resist determined attackers. Network messages are signed in a simple way. Physical protection of the base is not BaseOS's job.
+
+### Statistics
+- Detailed data for one day, hourly for one month, then daily totals.
+
+### Look
+- English. Sleek, modern sci-fi, not retro, within what CC monitors can show.
+
+## Testing
+
+- Automated, repeatable tests outside Minecraft, with the CraftOS-PC emulator (`tests/run.sh`). Cover updates, rollback, outages, sync and permissions.
+- Modded peripherals are simulated in tests. Final checks happen in a real ATM10 installation, which the user will set up.
+
+## Code
+
+- `install.lua`: installer, run with `wget`. It loads some modules from `src/lib` directly from GitHub.
+- `src/boot.lua`: boot loader, installed as `/startup.lua`. **Updates never replace it**, so a change reaches existing computers only by reinstalling. Change it only when unavoidable.
+- `src/main.lua` starts `src/programs/<program>.lua` (`server`, `client`, `pocket`). New farm programs go there.
+- `src/lib/link.lua`: device side of reporting and updating. `src/server/rollout.lua`: rollout decisions, without any I/O.
+- A release is the `src` folder of one commit. Git's own file hashes verify it, so there is no build step or version file.
+- The messages `hello`, `manifest` and `file` must stay compatible, because old and new releases talk to each other during a rollout.
+- On a device, everything lives in `/baseos`: `releases/<commit>`, `boot.tbl` (boot state), `device.tbl` (program, name), `data/` (survives updates).
+- Messages are not signed yet: until roadmap step 2, any player with a modem could send fake updates.
+- Run `tests/run.sh` after every change. The emulator implements CC 1.112, ATM10 ships a newer version. Emulator crashes are retried and reported; failed checks never are.
+
+## Verified mod facts
+
+Read from source on 2026-12-28, not yet tested in-game. ATM10 8.8 is the current pack version.
+
+- The pack's mod list names Advanced Peripherals (AP) 0.8.2a and CC:Tweaked 1.120.2 (it also lists 1.113.1, so confirm in-game). AP 0.8 is an alpha series; APIs may change. The points below were read from AP's 0.8.3a source, so check them against 0.8.2a.
+- AP smart glasses, in ATM10 since 8.1, contain their own CC computer (39x13 screen) with slots for pocket upgrades and modules. The overlay module draws text, items, shapes and in-world objects. `smartglasses.getOwner()` returns the wearer. They can therefore be an ordinary BaseOS client.
+- Player detector: finds players in a range or area, `getOwner()` returns who holds the pocket computer it is installed in, and `player_click` names the player who clicked the detector block. Join, leave and dimension change also fire events.
+- Monitor touches do not say who touched the monitor.
+- Chat box: chat messages and toasts, and it receives chat.
+- ME Bridge: AE2 stock, item export and crafting.
+- ATM10's default CC config allows HTTP to public hosts and blocks private addresses. Each computer has 1 MB of storage. `computer_threads` is 1, so all computers share one thread; keep programs event-driven.
+- Sources: github.com/IntelligenceModding/AdvancedPeripherals (branch release/0.8-1.21.1), github.com/AllTheMods/ATM-10, github.com/cc-tweaked/CC-Tweaked (branch mc-1.21.x).
+
+## Roadmap
+
+1. Installer, boot loader, updater with rollback, and the test setup
+2. Signed network, device registration, health checks
+3. Generic farm client and pocket computer control
+4. Players, permissions, computer unlocking, doors
+5. Events, notifications, statistics, server room displays
+6. Stock-based automation and special farms
+
+The order after step 1 is a proposal, not yet confirmed by the user.
+
+### Version one is done when
+
+- One command installs BaseOS on a fresh computer.
+- One command updates a server, two clients and a pocket computer.
+- A deliberately broken update rolls back without anyone touching those computers.
+- Automated tests cover all of this.
+
+## Ideas for later
+
+- High-reliability clients for critical machines such as reactors: two redundant clients that update one after the other, plus a hard kill switch that triggers if both are offline.
