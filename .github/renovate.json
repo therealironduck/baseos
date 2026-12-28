@@ -7,6 +7,12 @@
             "matchPackageNames": ["*"],
             "groupName": "all dependencies",
             "groupSlug": "all-deps"
+        },
+        {
+            "description": "The CraftOS-PC package does not exist for Ubuntu 26.04 yet",
+            "matchDatasources": ["github-runners"],
+            "matchPackageNames": ["ubuntu"],
+            "enabled": false
         }
     ]
 }
