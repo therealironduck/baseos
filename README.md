@@ -31,13 +31,32 @@ A device keeps its new version only if it starts and can still receive updates. 
 
 To make a device wait for approval, add `updates = "manual"` to `/baseos/device.tbl` on it and reboot.
 
-## Tests
+## Development
 
-```bash
-tests/run.sh
-```
+The commands need [just](https://just.systems), and the test bench needs tmux. CraftOS-PC, the emulator, is fetched through Nix if it is not installed.
 
-Runs emulated BaseOS networks in CraftOS-PC, which is fetched through Nix if it is not installed. Add part of a test's name to run only that one.
+| Command | What it does |
+|---|---|
+| `just test` | Runs all tests. Add part of a name to run only matching ones, e.g. `just test rollback` |
+| `just run` | Starts a fresh test bench, replacing a running one |
+| `just attach` | Opens the running test bench again |
+| `just stop` | Stops the test bench |
+
+### Test bench
+
+A tmux session with a server, two clients and a pocket computer, each emulated in its own pane. They install themselves from your working tree. After changing the code, type `update` on the server to roll it out, no commit needed. Every `just run` starts from empty computers.
+
+| Key | In the selected pane |
+|---|---|
+| Ctrl+T | Stops the program and opens the shell |
+| Ctrl+R | Restarts the computer |
+| Ctrl+Q | Turns the computer off; Enter turns it on again |
+
+Click a pane to select it. The `services` pane shows which versions the bench offers. The computers' files are in `.bench/run/<id>/computer/<id>`.
+
+Screens always have their in-game size. All of them fit into a terminal of 103x44 or 207x23; in a smaller one, the rest moves to further tmux windows. This adjusts itself when the terminal changes.
+
+### Tests
 
 GitHub Actions runs the same tests for every pull request and every push to `main`.
 

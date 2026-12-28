@@ -85,6 +85,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 ## Testing
 
 - Automated, repeatable tests outside Minecraft, with the CraftOS-PC emulator (`tests/run.sh`). Cover updates, rollback, outages, sync and permissions.
+- `just run` starts a test bench in tmux for trying things by hand, see README.md. Emulated modems do not reach other processes, so `bench/bench.py` relays their messages and serves the working tree as GitHub. CraftOS-PC crashes when its terminal is resized quickly, so the emulators run in a hidden tmux server and the visible panes only show them.
 - Modded peripherals are simulated in tests. Final checks happen in a real ATM10 installation, which the user will set up.
 
 ## Code

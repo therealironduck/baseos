@@ -21,6 +21,14 @@ def die_with_parent():
     ctypes.CDLL(None).prctl(1, signal.SIGKILL)
 
 
+def source():
+    """The files of a commit made from the working tree: {path: content}."""
+    files = {"install.lua": (ROOT / "install.lua").read_bytes()}
+    for path in sorted((ROOT / "src").rglob("*.lua")):
+        files[str(path.relative_to(ROOT))] = path.read_bytes()
+    return files
+
+
 class EmulatorCrash(Exception):
     """CraftOS-PC itself died, which says nothing about BaseOS."""
 
@@ -48,9 +56,7 @@ class GitHub:
 
     def push(self, changes=None):
         """Commit the current source with changes: {path: new text or function(old text)}."""
-        files = {"install.lua": (ROOT / "install.lua").read_bytes()}
-        for path in sorted((ROOT / "src").rglob("*.lua")):
-            files[str(path.relative_to(ROOT))] = path.read_bytes()
+        files = source()
         for path, change in (changes or {}).items():
             old = files.get(path, b"").decode()
             new = change(old) if callable(change) else change
