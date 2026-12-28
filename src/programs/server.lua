@@ -238,7 +238,7 @@ return function(ctx, device)
     local state = rollout.state
     term.setCursorBlink(false)
     ui.header("BASEOS SERVER", ctx.version:sub(1, 7) .. (ctx.trial and " testing" or ""))
-    local activity = busy or (state.phase ~= "idle" and "Rollout: " .. state.phase) or "Ready"
+    local activity = busy or (state.phase ~= "idle" and "Rollout: " .. state.phase) or "All systems ready"
     if modems == 0 then activity = "No modem attached" end
     ui.text(2, 2, activity, modems == 0 and ui.color.bad or ui.color.accent, nil, width - 1)
 

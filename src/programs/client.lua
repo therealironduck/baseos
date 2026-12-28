@@ -16,9 +16,10 @@ local function draw(ctx, device, status)
   row(5, "Version", ctx.version:sub(1, 7) .. (ctx.trial and " (testing)" or ""))
   row(6, "Server", connected and "connected" or (status.problem or "connecting..."),
     connected and ui.color.good or ui.color.warn)
-  row(8, "", status.activity or "", ui.color.accent)
+  row(7, "ID", "#" .. os.getComputerID(), ui.color.accent)
+  row(9, "", status.activity or "", ui.color.accent)
   if ctx.failed then
-    row(8, "Problem", "update " .. ctx.failed.version:sub(1, 7) .. " failed", ui.color.bad)
+    row(9, "Problem", "update " .. ctx.failed.version:sub(1, 7) .. " failed", ui.color.bad)
   end
 end
 
