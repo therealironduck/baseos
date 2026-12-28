@@ -9,6 +9,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - The user sets goals and requirements. Claude leads the implementation and decides the technical details.
 - This is a hobby project for a server shared by friends. Take it seriously, but keep it fun and don't over-engineer.
 - Ask when a requirement is unclear. Don't ask about implementation details.
+- `main` only changes through pull requests, squash-merged, with the checks `Tests` and `commit-me` passing. Pull request titles follow Conventional Commits, e.g. `feat: add door client`. Renaming either check's job means updating the GitHub rule too.
 - Keep this file current when a decision changes.
 
 ## Goals
@@ -96,6 +97,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - The messages `hello`, `manifest` and `file` must stay compatible, because old and new releases talk to each other during a rollout.
 - On a device, everything lives in `/baseos`: `releases/<commit>`, `boot.tbl` (boot state), `device.tbl` (program, name), `data/` (survives updates).
 - Messages are not signed yet: until roadmap step 2, any player with a modem could send fake updates.
+- `.github/workflows/tests.yml` runs `tests/run.sh` for every pull request and every push to `main`, with CraftOS-PC from its author's Ubuntu package source.
 - Run `tests/run.sh` after every change. The emulator implements CC 1.112, ATM10 ships a newer version. Emulator crashes are retried and reported; failed checks never are.
 
 ## Verified mod facts

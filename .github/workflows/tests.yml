@@ -1,0 +1,43 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its running tests. Every commit on main is tested.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests
+    # Not ubuntu-latest: the CraftOS-PC package does not exist for 26.04 yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The package servers sometimes hang for minutes. With a cached copy of CraftOS-PC and
+      # its dependencies they are not needed. Change the key to get a newer version.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/craftos-pc
+          key: craftos-pc-2.8.3-ubuntu-24.04
+      - name: Install CraftOS-PC
+        run: |
+          install_cached() { sudo apt-get install -y --no-install-recommends ~/craftos-pc/*.deb; }
+          if [ -d ~/craftos-pc ] && install_cached; then exit; fi
+          mkdir -p ~/craftos-pc
+          sudo add-apt-repository -y ppa:jackmacwindows/ppa
+          sudo apt-get clean
+          sudo apt-get install -y --no-install-recommends --download-only craftos-pc
+          cp /var/cache/apt/archives/*.deb ~/craftos-pc/
+          install_cached
+      - name: Run tests
+        run: tests/run.sh
