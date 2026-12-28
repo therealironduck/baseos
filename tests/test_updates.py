@@ -32,11 +32,15 @@ def expect_revert(net, changes, message):
     net.wait("return to the old version", lambda: net.finished(old) and net.runs(old), 45)
     assert re.search(message, net.log()), net.log()
     assert net.boots(2) == boots, "the second client should never have received the broken release"
+    # The server restarted during the revert and must still say what went wrong.
+    net.wait("visible problem", lambda: f"Update {bad[:7]} failed, back on {old[:7]}" in net.screen(0))
+    assert "update failed:" in net.screen(0), net.screen(0)
     net.type("update")
     net.wait("refusal", lambda: f"{bad[:7]} failed before" in net.log())
     fixed = net.github.push({MAIN: note("fixed")})
     net.type("update")
     net.wait("fixed release", lambda: net.finished(fixed) and net.runs(fixed), 45)
+    net.wait("problem cleared", lambda: "All systems ready" in net.screen(0))
 
 
 @network

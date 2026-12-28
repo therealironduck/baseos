@@ -62,7 +62,7 @@ function M:start(version, force)
   end
   state.previous, state.target = state.target, version
   state.phase, state.first, state.inflight, state.approved = "server", nil, {}, {}
-  state.failures, state.bad[version] = 0, nil
+  state.failures, state.bad[version], state.problem = 0, nil, nil
   state.expectDevices = self:onlineCount() > 0
   for _, device in pairs(self.devices) do device.failed, device.retried = nil, nil end
   self.dirty = true
@@ -70,7 +70,8 @@ function M:start(version, force)
   return true
 end
 
-function M:revert(reason, requested)
+-- `logged` means the reason is already in the log and need not be repeated.
+function M:revert(reason, requested, logged)
   local state = self.state
   if not state.previous then
     state.phase, state.inflight = "idle", {}
@@ -79,13 +80,15 @@ function M:revert(reason, requested)
     return nil, "there is no previous version"
   end
   local bad = state.target
+  -- Kept until the next update, because the server itself restarts during a revert.
+  state.problem = not requested and "Update " .. short(bad) .. " failed, back on " .. short(state.previous) or nil
   if not requested then state.bad[bad] = reason end
   state.target, state.previous = state.previous, bad
   state.phase, state.first, state.inflight, state.failures = "revert", nil, {}, 0
   for _, device in pairs(self.devices) do device.failed, device.retried = nil, nil end
   self.dirty = true
   self.log(requested and "info" or "alert",
-    "Returning to " .. short(state.target) .. (requested and "" or ": " .. reason))
+    "Returning to " .. short(state.target) .. ((requested or logged) and "" or ": " .. reason))
   return true
 end
 
@@ -140,7 +143,7 @@ function M:fail(id, reason, temporary)
   self.dirty = true
   self.log("alert", self:name(id) .. " update failed: " .. reason)
   if state.first and state.first[id] == "pending" and state.phase == "first" then
-    self:revert(self:name(id) .. ": " .. reason)
+    self:revert(self:name(id) .. ": " .. reason, false, true)
   elseif state.phase == "rest" then
     state.failures = (state.failures or 0) + 1
     if state.failures >= math.max(3, math.ceil(countDevices(self.devices) * 0.2)) then

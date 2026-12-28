@@ -2,7 +2,7 @@
 
 BaseOS is a server/client system written in Lua for ComputerCraft (CC:Tweaked). It controls and monitors an entire Minecraft base in the modpack All the Mods 10 (ATM10, Minecraft 1.21.1, NeoForge). Play starts at the beginning of January 2027.
 
-Status: version one (installer, boot loader, updater, tests) works in the emulator. Not yet tested in ATM10.
+Status: version one (installer, boot loader, updater, tests) works. The user confirmed installing, updating and the automatic rollback of a broken release in ATM10 on 2026-12-28. Next: roadmap step 2.
 
 ## How we work
 

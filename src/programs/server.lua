@@ -1,4 +1,5 @@
 -- The main server: hands out releases, runs rollouts and shows the console.
+local strings = require("cc.strings")
 local config = require("config")
 local files = require("lib.files")
 local github = require("lib.github")
@@ -34,6 +35,15 @@ return function(ctx, device)
       file.close()
     end)
     os.queueEvent("baseos_status")
+  end
+
+  -- Show what happened before the last restart, for example why an update failed.
+  for line in (files.read(logFile) or ""):gmatch("[^\r\n]+") do
+    local level, text = line:match("^%S+ %S+ (%u+) (.*)$")
+    if level then
+      lines[#lines + 1] = { level = level:lower(), text = text }
+      if #lines > 50 then table.remove(lines, 1) end
+    end
   end
 
   local rollout = Rollout.new({
@@ -240,7 +250,11 @@ return function(ctx, device)
     ui.header("BASEOS SERVER", ctx.version:sub(1, 7) .. (ctx.trial and " testing" or ""))
     local activity = busy or (state.phase ~= "idle" and "Rollout: " .. state.phase) or "All systems ready"
     if modems == 0 then activity = "No modem attached" end
-    ui.text(2, 2, activity, modems == 0 and ui.color.bad or ui.color.accent, nil, width - 1)
+    local problem = modems == 0
+    if state.problem and not busy and state.phase == "idle" and not problem then
+      activity, problem = state.problem, true
+    end
+    ui.text(2, 2, activity, problem and ui.color.bad or ui.color.accent, nil, width - 1)
 
     local ids = {}
     for id in pairs(rollout.devices) do ids[#ids + 1] = id end
@@ -270,10 +284,16 @@ return function(ctx, device)
         ui.text(width - 8, y, status, ui.color[color], nil, 9)
       end
     end
+    local rows = {}
+    for index = math.max(1, #lines - logRows + 1), #lines do
+      local color = lines[index].level == "alert" and ui.color.bad or ui.color.dim
+      for _, part in ipairs(strings.wrap(lines[index].text, width - 2)) do
+        rows[#rows + 1] = { text = part, color = color }
+      end
+    end
     for row = 1, logRows do
-      local line = lines[#lines - logRows + row]
-      ui.text(1, height - 1 - logRows + row, line and " " .. line.text or "",
-        line and line.level == "alert" and ui.color.bad or ui.color.dim, nil, width)
+      local line = rows[#rows - logRows + row]
+      ui.text(1, height - 1 - logRows + row, line and " " .. line.text or "", line and line.color, nil, width)
     end
     local visible = input:sub(-(width - 4))
     ui.text(1, height, " > " .. visible, ui.color.text, ui.color.panel, width)
@@ -306,7 +326,7 @@ return function(ctx, device)
   end
 
   ui.setup()
-  log("info", "Server started. Commands: " .. HELP)
+  log("info", "Server started. Type 'help' to see all commands")
   modems = net.open(net.SERVER)
   parallel.waitForAny(network, maintain, work, wake, console)
 end
