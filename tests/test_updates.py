@@ -61,7 +61,7 @@ def test_update_after_long_uptime(net):
     # The old release's watchdog must not judge the new one while it shuts down.
     # Reboots take up to 1.6 seconds here, which makes that window large.
     old = net.install()
-    time.sleep(17)
+    time.sleep(12)
     new = net.github.push({MAIN: note("new")})
     net.type("update")
     net.wait("update", lambda: net.finished(new) and net.runs(new))
@@ -155,7 +155,7 @@ def test_crash_after_passing_the_trial(net):
     old = net.install()
     new = net.github.push({CLIENT: lambda s: s.replace(
         "parallel.waitForAny(", 'parallel.waitForAny(\n    function() '
-        'repeat sleep(0.5) until not ctx.trial sleep(4) if device.label == "Farm" then error("late crash", 0) end '
+        'repeat sleep(0.5) until not ctx.trial sleep(2) if device.label == "Farm" then error("late crash", 0) end '
         'while true do sleep(9) end end,')})
     net.type("update")
     net.wait("fallback after repeated crashes",
@@ -183,7 +183,7 @@ def test_devices_keep_running_without_server(net):
     boots = net.boots(1)
     net.lua(0, "os.queueEvent('terminate')")
     net.wait("offline display", lambda: "OFFLINE" in net.screen(1))
-    time.sleep(15)
+    time.sleep(12)
     assert net.boots(1) == boots, "a client restarted because the server was gone"
 
 

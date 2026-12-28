@@ -95,11 +95,13 @@ class Network:
         autorun = self.dir / "rom/rom/autorun"
         autorun.mkdir(exist_ok=True)
         shutil.copy(ROOT / "tests/agent.lua", autorun / "agent.lua")
+        # Short, but in the real order: a silent device (up to 5.2 s between two signs of life
+        # without a server) < hang < confirm. Tests that sleep must outlast confirm_secs.
         values = {
             "baseos.repo": REPO, "baseos.api_url": self.github.url, "baseos.raw_url": self.github.url,
-            "baseos.hello_secs": 2, "baseos.online_secs": 8, "baseos.update_secs": 45,
-            "baseos.confirm_secs": 15, "baseos.hang_secs": 10, "baseos.stable_secs": 15,
-            "baseos.retry_secs": 1, **(settings or {}),
+            "baseos.hello_secs": 1, "baseos.online_secs": 8, "baseos.update_secs": 45,
+            "baseos.confirm_secs": 10, "baseos.hang_secs": 8, "baseos.stable_secs": 10,
+            "baseos.retry_secs": 0.5, **(settings or {}),
         }
         text = "{" + ",".join(f"[{json.dumps(k)}]={json.dumps(v)}" for k, v in values.items()) + "}"
         for id, what in {0: "server Main", **devices}.items():
