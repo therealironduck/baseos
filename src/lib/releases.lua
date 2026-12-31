@@ -80,6 +80,15 @@ function M.install(dir, manifest, fetch, reuse)
   return version
 end
 
+-- Whether two releases consist of the same files.
+function M.sameFiles(a, b)
+  for path, info in pairs(a.files) do
+    if not b.files[path] or b.files[path].sha ~= info.sha then return false end
+  end
+  for path in pairs(b.files) do if not a.files[path] then return false end end
+  return true
+end
+
 -- Delete every release that is not listed in `keep`.
 function M.prune(dir, keep)
   local wanted = {}

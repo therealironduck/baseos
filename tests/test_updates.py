@@ -1,5 +1,5 @@
 """End-to-end tests. Each one runs its own emulated network."""
-import hashlib, re, time
+import hashlib, hmac, re, time
 from harness import Network, ROOT
 
 DEVICES = {1: "client Farm", 2: "client Doors", 3: "pocket Pocket"}
@@ -19,7 +19,7 @@ def network(test):
         net = Network(DEVICES)
         try: test(net)
         finally: net.close()
-    run.__name__ = test.__name__
+    run.__name__, run.__module__ = test.__name__, test.__module__
     return run
 
 
@@ -52,6 +52,12 @@ def test_update_and_rollback(net):
     net.wait("update", lambda: net.finished(new) and net.runs(new))
     net.type("update")
     net.wait("no second update", lambda: "Already up to date" in net.log())
+    net.github.push()  # e.g. only the documentation changed
+    net.github.push({MAIN: note("new")})
+    boots = [net.boots(id) for id in net.ids]
+    net.type("update")
+    net.wait("no pointless update", lambda: "changes nothing for the computers" in net.log())
+    assert boots == [net.boots(id) for id in net.ids], "nothing should have restarted"
     net.type("rollback")
     net.wait("rollback", lambda: net.finished(old) and net.runs(old))
 
@@ -188,7 +194,7 @@ def test_devices_keep_running_without_server(net):
 
 
 def test_logic():
-    """Rollout decisions with 300 devices, and SHA-1 against Python's."""
+    """Decisions with many devices and fake messages, and the hashes against Python's."""
     net = Network({})
     try:
         home = net.home(0)
@@ -202,8 +208,10 @@ def test_logic():
         net.wait("boot", lambda: net.boots(0) > 0)
         result = net.lua(0, 'return dofile("/logic.lua")', 50)
         for line in result.splitlines():
-            size, sha = line.split()
+            size, sha, sha256, mac = line.split()
             data = bytes((i * 7 + 3) % 256 for i in range(int(size)))
             assert hashlib.sha1(data).hexdigest() == sha, f"wrong SHA-1 for {size} bytes"
+            assert hashlib.sha256(data).hexdigest() == sha256, f"wrong SHA-256 for {size} bytes"
+            assert hmac.new(b"secret", data, "sha256").hexdigest() == mac, f"wrong HMAC for {size} bytes"
         assert len(result.splitlines()) > 5
     finally: net.close()

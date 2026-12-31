@@ -171,7 +171,7 @@ function M:hello(id, info)
     self.log("info", tostring(info.label or "Computer") .. " (#" .. id .. ") connected for the first time")
     self.dirty = true
   end
-  for _, field in ipairs({ "program", "label", "updates", "version", "loader" }) do
+  for _, field in ipairs({ "program", "label", "updates", "version", "loader", "paired" }) do
     if device[field] ~= info[field] then device[field] = info[field] self.dirty = true end
   end
   device.trial = info.trial or nil
@@ -268,11 +268,24 @@ function M:retry(id)
   return true
 end
 
+-- Removes a computer that no longer exists.
+function M:forget(id)
+  if not self.devices[id] then return nil, "unknown device" end
+  self.devices[id], self.state.inflight[id], self.state.approved[id] = nil, nil, nil
+  if self.state.first then self.state.first[id] = nil end
+  self.dirty = true
+  return true
+end
+
 function M:describe(device)
   local target = self.state.target
+  if device.missing then return "missing", "bad" end
   if not self:isOnline(device) then return "offline", "dim" end
   if device.trial then return "testing", "accent" end
-  if device.version == target then return "ok", "good" end
+  if device.version == target then
+    if not device.paired then return "unpaired", "warn" end
+    return "ok", "good"
+  end
   if device.failed and device.failed.version == target then return "failed", "bad" end
   if device.updates == "manual" and self.state.phase ~= "revert" then return "approve?", "warn" end
   return "outdated", "warn"

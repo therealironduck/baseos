@@ -83,10 +83,90 @@ w.time = w.time + 250000
 w.rollout:tick()
 assert(w.rollout.state.target == OLD, "a vanished device must stop the rollout")
 
+-- Devices that disappear and return.
+local health = module("server/health.lua")
+w = setup(3)
+w.rollout.devices[3].program = "pocket"
+local monitor = health.new({ now = w.rollout.now, config = { missing_secs = 120 }, log = w.rollout.log, rollout = w.rollout })
+local function logged(text)
+  local count = 0
+  for _, line in ipairs(w.logs) do if line:find(text, 1, true) then count = count + 1 end end
+  return count
+end
+w.time = w.time + 100000 monitor:tick()
+assert(logged("missing") == 0, "alert too early")
+w.report(2)
+w.time = w.time + 30000 monitor:tick() monitor:tick()
+assert(logged("(#1) is missing") == 1 and logged("missing") == 1, "exactly one alert expected")
+assert(w.rollout:describe(w.rollout.devices[1]) == "missing")
+monitor = health.new({ now = w.rollout.now, config = { missing_secs = 120 }, log = w.rollout.log, rollout = w.rollout })
+w.time = w.time + 100000 monitor:tick()
+assert(logged("missing") == 1, "a restarted server must wait, and not repeat alerts")
+w.report(1) monitor:tick()
+assert(logged("(#1) is back") == 1)
+w.rollout.devices[1].timeout, w.rollout.devices[2].timeout = 5, 0
+w.time = w.time + 10000 monitor:tick() monitor:tick()
+assert(logged("(#1) is missing") == 2 and logged("is back") == 1, "own time limit")
+w.time = w.time + 999000 monitor:tick()
+assert(logged("(#2) is missing") == 0, "0 turns alerts off")
+assert(w.rollout:forget(1) and not w.rollout.devices[1] and not w.rollout:forget(1))
+
+-- Signed messages.
+local auth, sha256 = env.require("lib.auth"), env.require("lib.sha256")
+local net = env.require("lib.net")
+assert(auth.parseCode(" abcd-efgh ") == "ABCDEFGH" and not auth.parseCode("ABCD-EFG0") and not auth.parseCode("ABC"))
+assert(auth.newCode() ~= auth.newCode() and auth.parseCode(auth.formatCode(auth.newCode())))
+assert(auth.deriveKey(1, "ABCDEFGH") ~= auth.deriveKey(2, "ABCDEFGH"))
+local realEpoch, now = os.epoch, os.epoch("utc") + 1000
+os.epoch = function() return now end
+local ok, err = pcall(function()
+  -- This computer plays both sides: "server" is its key as a device, 7 the server's entry.
+  local key = auth.deriveKey(7, "ABCDEFGH")
+  net.setKey("server", key) net.setKey(7, key)
+  local function sealed()
+    now = now + 5
+    return net.seal({ t = "hello", id = "x", body = { a = 1, list = { true, false, "b" } } }, "server", "server")
+  end
+  local function check(message, to)
+    local _, trust = net.decode(message, to or "server", 7)
+    return trust
+  end
+  local message = sealed()
+  assert(check(message) == "signed", "a genuine message was refused")
+  assert(check(message) == nil, "a repeated message was accepted")
+  -- The test bench passes messages on as text.
+  local text = textutils.serialize(sealed(), { compact = true, allow_repetitions = true })
+  assert(check(textutils.unserialize(text)) == "signed", "the test bench would break signatures")
+  message = sealed() message.body.a = 2
+  assert(check(message) == "bad", "a changed message was accepted")
+  message = sealed() message.time = message.time + 1
+  assert(check(message) == "bad", "a changed time was accepted")
+  assert(check(sealed(), 7) == "bad", "a message for somebody else was accepted")
+  message = sealed() message.body.self = message.body
+  assert(check(message) == "bad", "an endless message was accepted")
+  message = sealed() message.mac = nil
+  assert(check(message) == "none")
+  local first, second = sealed(), sealed()
+  assert(check(second) == "signed" and check(first) == nil, "an older message was accepted")
+  message = sealed() now = now + 61000
+  assert(check(message) == nil, "an outdated message was accepted")
+  message = sealed() net.setKey(7, key)
+  assert(check(message) == "signed")
+  now = now - 3600000
+  net.setKey("server", key)
+  message = net.seal({ t = "hello" }, "server", "server")
+  message.time = now message.mac = auth.signer(key)(message)
+  assert(check(message) == "signed", "a clock set back must not lock devices out")
+end)
+os.epoch = realEpoch
+assert(ok, err)
+
 local out = {}
+local mac = sha256.hmac("secret")
 for _, size in ipairs({ 0, 1, 55, 56, 63, 64, 65, 119, 120, 1000, 20000 }) do
   local bytes = {}
   for i = 0, size - 1 do bytes[i + 1] = string.char((i * 7 + 3) % 256) end
-  out[#out + 1] = size .. " " .. sha1.hex(table.concat(bytes))
+  local data = table.concat(bytes)
+  out[#out + 1] = ("%d %s %s %s"):format(size, sha1.hex(data), sha256.hex(data), mac(data))
 end
 return table.concat(out, "\n")

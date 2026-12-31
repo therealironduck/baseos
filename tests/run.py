@@ -1,13 +1,16 @@
 """Usage: tests/run.sh [name filter]. Runs the tests in parallel."""
 import os, sys, time, traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
-import test_updates
+import test_network, test_updates
 from harness import EmulatorCrash
+
+TESTS = {name: test for module in (test_updates, test_network)
+         for name, test in vars(module).items() if name.startswith("test_")}
 
 def run(name):
     started, crashes = time.time(), 0
     while True:
-        try: getattr(test_updates, name)()
+        try: TESTS[name]()
         except EmulatorCrash:
             # CraftOS-PC sometimes segfaults. Failed checks are never repeated.
             crashes += 1
@@ -17,7 +20,7 @@ def run(name):
         return name, time.time() - started, crashes, None
 
 if __name__ == "__main__":
-    names = [n for n in dir(test_updates) if n.startswith("test_") and (len(sys.argv) < 2 or sys.argv[1] in n)]
+    names = [n for n, test in TESTS.items() if len(sys.argv) < 2 or sys.argv[1] in f"{test.__module__}.{n}"]
     failed = 0
     # Tests mostly wait for timers, so far more of them than cores can run at once.
     with ProcessPoolExecutor(int(os.environ.get("JOBS", 4 * (os.cpu_count() or 2)))) as pool:

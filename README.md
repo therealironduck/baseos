@@ -3,7 +3,7 @@
 > [!NOTE]
 > This project is vibe coded: nearly all of the code is written by AI (Claude). It is a hobby project, so use it at your own risk.
 
-A ComputerCraft system for controlling and monitoring a whole Minecraft base in All the Mods 10. So far it can install itself and keep every computer up to date. See [CLAUDE.md](CLAUDE.md) for the project brief.
+A ComputerCraft system for controlling and monitoring a whole Minecraft base in All the Mods 10. So far it can install itself, keep every computer up to date and notice when one goes missing. See [CLAUDE.md](CLAUDE.md) for the project brief.
 
 ## Installing
 
@@ -15,13 +15,28 @@ wget run https://raw.githubusercontent.com/therealironduck/baseos/main/install.l
 
 It asks for the type (`server`, `client` or `pocket`) and a name. To skip the questions, add them to the end: `... install.lua client "Mob farm"`. The server downloads from GitHub, all other devices from the server.
 
+## Pairing
+
+A new computer shows a line such as `pair 3 K7MF-2XQ9`. Type it on the server. From then on, both sign their messages, so other computers cannot send commands in their name. Pairing survives updates and restarts.
+
+Until the next release makes pairing mandatory, unpaired computers keep working and are listed as `unpaired`.
+
+## Missing computers
+
+The server raises an alert when a computer has been silent for two minutes, and reports when it returns. Pocket computers are not watched by default, because they turn off when their owner leaves the game.
+
+| Command | What it does |
+|---|---|
+| `timeout <id> <seconds>` | Changes how long this computer may be silent. `0` turns alerts off, `default` restores the default |
+| `forget <id>` | Removes a computer that no longer exists. If it is still running, it has to be paired again |
+
 ## Updating
 
 Push to `main`, then type a command on the server:
 
 | Command | What it does |
 |---|---|
-| `update` | Installs the latest commit everywhere: server first, then one device per program, then the rest |
+| `update` | Installs the latest commit everywhere: server first, then one device per program, then the rest. Does nothing if only documentation or tests changed |
 | `update force` | Same, but also accepts a version that failed before |
 | `rollback` | Returns everything to the previous version |
 | `approve <id>` | Lets a device update that waits for approval |
@@ -37,7 +52,7 @@ The commands need [just](https://just.systems), and the test bench needs tmux. C
 
 | Command | What it does |
 |---|---|
-| `just test` | Runs all tests. Add part of a name to run only matching ones, e.g. `just test rollback` |
+| `just test` | Runs all tests. Add part of a name to run only matching ones, e.g. `just test rollback`, or of a file, e.g. `just test test_network` |
 | `just run` | Starts a fresh test bench, replacing a running one |
 | `just attach` | Opens the running test bench again |
 | `just stop` | Stops the test bench |

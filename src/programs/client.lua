@@ -21,6 +21,9 @@ local function draw(ctx, device, status)
   if ctx.failed then
     row(9, "Problem", "update " .. ctx.failed.version:sub(1, 7) .. " failed", ui.color.bad)
   end
+  local pair = status.code and ("pair %d %s"):format(os.getComputerID(), status.code)
+  ui.text(2, 11, pair and "Type on the server:" or "", ui.color.warn, nil, width - 2)
+  ui.text(2, 12, pair or "", ui.color.accent, nil, width - 2)
 end
 
 return function(ctx, device)
