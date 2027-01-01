@@ -75,7 +75,7 @@ function M.run(ctx, device, status)
   while true do
     ctx.alive()
     local pause = config.hello_secs * (0.8 + math.random() * 0.4)
-    local answer, err = net.request("hello", {
+    local answer, err, trust = net.request("hello", {
       program = device.program, label = device.label, updates = device.updates,
       version = ctx.version, trial = ctx.trial, failed = ctx.failed, loader = ctx.loader,
       proof = pairing.proof(),
@@ -89,7 +89,10 @@ function M.run(ctx, device, status)
     end
     if ctx.trial then
       pause = 2
-      if answer then
+      if answer and answer.paired == false and net.hasKey("server") then
+        -- Either the server forgot this device, or this release signs incorrectly.
+        ctx.note("the server does not accept the key of this device")
+      elseif answer then
         local ok, why = pcall(selfTest, ctx)
         if ok then
           ctx.confirm()
@@ -103,7 +106,7 @@ function M.run(ctx, device, status)
       else
         ctx.note(err)
       end
-    elseif answer and type(answer.update) == "string" then
+    elseif answer and trust == "signed" and type(answer.update) == "string" then
       update(ctx, answer.update, status)
       pause = 1
     end

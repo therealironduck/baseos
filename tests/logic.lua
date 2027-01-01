@@ -87,7 +87,7 @@ assert(w.rollout.state.target == OLD, "a vanished device must stop the rollout")
 local health = module("server/health.lua")
 w = setup(3)
 w.rollout.devices[3].program = "pocket"
-local monitor = health.new({ now = w.rollout.now, config = { missing_secs = 120 }, log = w.rollout.log, rollout = w.rollout })
+local monitor = health.new({ now = w.rollout.now, config = { missing_secs = 120 }, log = w.rollout.log, rollout = w.rollout, isPaired = function(id) return id ~= 9 end })
 local function logged(text)
   local count = 0
   for _, line in ipairs(w.logs) do if line:find(text, 1, true) then count = count + 1 end end
@@ -99,7 +99,7 @@ w.report(2)
 w.time = w.time + 30000 monitor:tick() monitor:tick()
 assert(logged("(#1) is missing") == 1 and logged("missing") == 1, "exactly one alert expected")
 assert(w.rollout:describe(w.rollout.devices[1]) == "missing")
-monitor = health.new({ now = w.rollout.now, config = { missing_secs = 120 }, log = w.rollout.log, rollout = w.rollout })
+monitor = health.new({ now = w.rollout.now, config = { missing_secs = 120 }, log = w.rollout.log, rollout = w.rollout, isPaired = function(id) return id ~= 9 end })
 w.time = w.time + 100000 monitor:tick()
 assert(logged("missing") == 1, "a restarted server must wait, and not repeat alerts")
 w.report(1) monitor:tick()
@@ -109,6 +109,9 @@ w.time = w.time + 10000 monitor:tick() monitor:tick()
 assert(logged("(#1) is missing") == 2 and logged("is back") == 1, "own time limit")
 w.time = w.time + 999000 monitor:tick()
 assert(logged("(#2) is missing") == 0, "0 turns alerts off")
+w.rollout.devices[9] = { program = "farm" }
+w.time = w.time + 999000 monitor:tick()
+assert(logged("(#9)") == 0, "unpaired devices cannot report and raise no alert")
 assert(w.rollout:forget(1) and not w.rollout.devices[1] and not w.rollout:forget(1))
 
 -- Signed messages.
@@ -152,6 +155,15 @@ local ok, err = pcall(function()
   assert(check(message) == nil, "an outdated message was accepted")
   message = sealed() net.setKey(7, key)
   assert(check(message) == "signed")
+
+  -- What a device accepts without a signature.
+  local function received(body, kind) return (net.fromServer({ p = "baseos", from = 0, t = kind or "reply", id = "x", body = body })) end
+  local answer = received({ paired = false, update = "abc" })
+  assert(answer.body.paired == false and answer.body.update == nil, "only the request for a code may pass")
+  assert(not received({ update = "abc" }) and not received({ paired = true }) and not received({}, "poke"))
+  net.setKey("server", nil)
+  assert(received({ files = {} }), "an unpaired device must be able to download")
+
   now = now - 3600000
   net.setKey("server", key)
   message = net.seal({ t = "hello" }, "server", "server")

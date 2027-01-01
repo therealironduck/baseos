@@ -104,12 +104,17 @@ function M.fromServer(raw)
       M.onPaired()
     end
   end
-  -- Unsigned messages are still accepted, see "Switching over" in PLAN.md.
   if trust == "bad" then return nil end
+  if trust == "none" and peers.server then
+    -- All an unsigned message may do to a paired device is make it show a code.
+    if message.t ~= "reply" or type(message.body) ~= "table" or message.body.paired ~= false then return nil end
+    return { t = "reply", id = message.id, body = { paired = false } }, trust
+  end
   return message, trust
 end
 
--- Ask the server something and wait for its answer. Returns nil, reason on failure.
+-- Ask the server something and wait for its answer. Returns the answer, nil and how far
+-- it can be trusted, or nil, reason on failure.
 function M.request(kind, body, timeout, tries)
   local own = M.channel(os.getComputerID())
   for _ = 1, tries or 1 do
@@ -122,11 +127,11 @@ function M.request(kind, body, timeout, tries)
       local event, a, channel, _, raw = os.pullEvent()
       if event == "timer" and a == timer then break end
       if event == "modem_message" and channel == own then
-        local message = M.fromServer(raw)
+        local message, trust = M.fromServer(raw)
         if message and message.t == "reply" and message.id == id then
           os.cancelTimer(timer)
           if message.err then return nil, message.err end
-          return message.body
+          return message.body, nil, trust
         end
       end
     end

@@ -99,7 +99,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - A release is the `src` folder of one commit. Git's own file hashes verify it, so there is no build step or version file.
 - The messages `hello`, `manifest` and `file` must stay compatible, because old and new releases talk to each other during a rollout.
 - On a device, everything lives in `/baseos`: `releases/<commit>`, `boot.tbl` (boot state), `device.tbl` (program, name), `data/` (survives updates).
-- Unsigned messages are still accepted until the second part of roadmap step 2, see PLAN.md. Until then, any player with a modem could send fake updates.
+- Only signed messages may change anything, see "How signing works" in PLAN.md. New message types must check the trust that `net` returns.
 - Keys are in `data/keys.tbl` on the server and `data/key.tbl` on a device. Never log or send them.
 - `.github/workflows/tests.yml` runs `tests/run.sh` for every pull request and every push to `main`, with CraftOS-PC from its author's Ubuntu package source.
 - Run `tests/run.sh` after every change. The emulator implements CC 1.112, ATM10 ships a newer version. Emulator crashes are retried and reported; failed checks never are.

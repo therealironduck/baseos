@@ -171,7 +171,7 @@ function M:hello(id, info)
     self.log("info", tostring(info.label or "Computer") .. " (#" .. id .. ") connected for the first time")
     self.dirty = true
   end
-  for _, field in ipairs({ "program", "label", "updates", "version", "loader", "paired" }) do
+  for _, field in ipairs({ "program", "label", "updates", "version", "loader" }) do
     if device[field] ~= info[field] then device[field] = info[field] self.dirty = true end
   end
   device.trial = info.trial or nil
@@ -282,10 +282,7 @@ function M:describe(device)
   if device.missing then return "missing", "bad" end
   if not self:isOnline(device) then return "offline", "dim" end
   if device.trial then return "testing", "accent" end
-  if device.version == target then
-    if not device.paired then return "unpaired", "warn" end
-    return "ok", "good"
-  end
+  if device.version == target then return "ok", "good" end
   if device.failed and device.failed.version == target then return "failed", "bad" end
   if device.updates == "manual" and self.state.phase ~= "revert" then return "approve?", "warn" end
   return "outdated", "warn"

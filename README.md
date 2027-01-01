@@ -19,7 +19,7 @@ It asks for the type (`server`, `client` or `pocket`) and a name. To skip the qu
 
 A new computer shows a line such as `pair 3 K7MF-2XQ9`. Type it on the server. From then on, both sign their messages, so other computers cannot send commands in their name. Pairing survives updates and restarts.
 
-Until the next release makes pairing mandatory, unpaired computers keep working and are listed as `unpaired`.
+Unpaired computers are listed as `unpaired`. Until they are paired, they get no updates and the server ignores what they report.
 
 ## Missing computers
 
