@@ -226,13 +226,15 @@ class Network:
             self.wait(f"{id} to use its key", lambda: not self.code(id) and self.paired(id))
 
     def install(self, pair=True, files=None):
-        """Start all computers and let the real installer set them up."""
+        """Start all computers and let the real installer set them up. `pair` may be a list of IDs."""
         version = self.github.push(files=files)
         self.start()
         self.wait("installation", lambda: self.runs(version), 40)
-        self.wait("all devices connected",
-                  lambda: self.log().count("connected for the first time") == len(self.ids) - 1)
-        if pair: self.pair()
+        if pair: self.pair(None if pair is True else pair)
+        # Current releases only count paired devices as connected.
+        if pair is True or files:
+            self.wait("all devices connected",
+                      lambda: self.log().count("connected for the first time") == len(self.ids) - 1)
         return version
 
     def finished(self, version): return f"Finished {version[:7]}" in self.log()

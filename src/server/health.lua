@@ -6,6 +6,7 @@ M.__index = M
 function M.new(options)
   return setmetatable({
     now = options.now, config = options.config, log = options.log, rollout = options.rollout,
+    isPaired = options.isPaired,
     -- Nobody could be heard while the server was off, so everyone starts fresh.
     started = options.now(),
   }, M)
@@ -29,7 +30,9 @@ function M:tick()
   local now = self.now()
   for id, device in pairs(self.rollout.devices) do
     local seen, limit = device.seen or 0, self:limit(device) * 1000
-    if device.missing then
+    if not self.isPaired(id) then
+      -- Cannot report until it is paired; the console shows it separately.
+    elseif device.missing then
       if seen > device.missing then
         self.log("info", self.rollout:name(id) .. " is back after " .. duration(seen - device.missing))
         device.missing = nil
