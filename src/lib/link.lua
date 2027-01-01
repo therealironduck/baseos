@@ -2,6 +2,7 @@
 -- while the device's own program keeps running.
 local config = require("config")
 local net = require("lib.net")
+local pairing = require("lib.pairing")
 local releases = require("lib.releases")
 local sha1 = require("lib.sha1")
 local M = {}
@@ -63,21 +64,29 @@ local function waitForNextReport(seconds)
     local event, a, channel, _, raw = os.pullEvent()
     if event == "timer" and a == timer then return end
     if event == "modem_message" and channel == own then
-      local message = net.decode(raw)
+      local message = net.fromServer(raw)
       if message and message.t == "poke" then os.cancelTimer(timer) return end
     end
   end
 end
 
 function M.run(ctx, device, status)
+  pairing.load(ctx.base)
   while true do
     ctx.alive()
     local pause = config.hello_secs * (0.8 + math.random() * 0.4)
     local answer, err = net.request("hello", {
       program = device.program, label = device.label, updates = device.updates,
       version = ctx.version, trial = ctx.trial, failed = ctx.failed, loader = ctx.loader,
+      proof = pairing.proof(),
     }, 4, 1)
     status.connected, status.problem = answer ~= nil, err
+    if answer and answer.paired == false then
+      -- The server can only check a code after hearing its proof, so show it after that.
+      if pairing.proof() then status.code = pairing.code() else pairing.needCode() pause = 0 end
+    elseif answer then
+      status.code = nil
+    end
     if ctx.trial then
       pause = 2
       if answer then

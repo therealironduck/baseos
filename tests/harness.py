@@ -29,6 +29,13 @@ def source():
     return files
 
 
+def source_at(commit):
+    """The same for a real commit. It has to be part of the local Git history."""
+    def git(*args): return subprocess.run(["git", "-C", ROOT, *args], check=True, capture_output=True).stdout
+    names = git("ls-tree", "-r", "--name-only", commit, "install.lua", "src/").decode().splitlines()
+    return {name: git("show", f"{commit}:{name}") for name in names}
+
+
 class EmulatorCrash(Exception):
     """CraftOS-PC itself died, which says nothing about BaseOS."""
 
@@ -54,9 +61,9 @@ class GitHub:
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
-    def push(self, changes=None):
-        """Commit the current source with changes: {path: new text or function(old text)}."""
-        files = source()
+    def push(self, changes=None, files=None):
+        """Commit the current source, or `files`, with changes: {path: new text or function(old text)}."""
+        files = dict(files or source())
         for path, change in (changes or {}).items():
             old = files.get(path, b"").decode()
             new = change(old) if callable(change) else change
@@ -105,7 +112,7 @@ class Network:
         # without a server) < hang < confirm. Tests that sleep must outlast confirm_secs.
         values = {
             "baseos.repo": REPO, "baseos.api_url": self.github.url, "baseos.raw_url": self.github.url,
-            "baseos.hello_secs": 1, "baseos.online_secs": 8, "baseos.update_secs": 45,
+            "baseos.hello_secs": 1, "baseos.online_secs": 8, "baseos.update_secs": 45, "baseos.missing_secs": 600,
             "baseos.confirm_secs": 10, "baseos.hang_secs": 8, "baseos.stable_secs": 10,
             "baseos.retry_secs": 0.5, **(settings or {}),
         }
@@ -203,13 +210,29 @@ class Network:
             except AssertionError: pass
         raise AssertionError(f"timed out: {what}\n{states}\nserver log:\n{self.log()}{screens}")
 
-    def install(self):
+    def code(self, id):
+        """The pairing code a device shows, or None."""
+        found = re.search(rf"pair {id} (\S+)", self.screen(id))
+        return found and found[1]
+
+    def paired(self, id): return re.search(rf"^ {id} .* ok *$", self.screen(0), re.M)
+
+    def pair(self, ids=None):
+        for id in ids or self.ids[1:]:
+            self.wait(f"pairing code of {id}", lambda: self.code(id))
+            done = self.log().count(f"(#{id}) is paired")
+            self.type(f"pair {id} {self.code(id)}")
+            self.wait(f"pairing of {id}", lambda: self.log().count(f"(#{id}) is paired") > done)
+            self.wait(f"{id} to use its key", lambda: not self.code(id) and self.paired(id))
+
+    def install(self, pair=True, files=None):
         """Start all computers and let the real installer set them up."""
-        version = self.github.push()
+        version = self.github.push(files=files)
         self.start()
         self.wait("installation", lambda: self.runs(version), 40)
         self.wait("all devices connected",
                   lambda: self.log().count("connected for the first time") == len(self.ids) - 1)
+        if pair: self.pair()
         return version
 
     def finished(self, version): return f"Finished {version[:7]}" in self.log()

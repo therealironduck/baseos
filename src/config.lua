@@ -7,6 +7,7 @@ local defaults = {
   raw_url = "https://raw.githubusercontent.com",
   hello_secs = 15,      -- how often a device reports to the server
   online_secs = 40,     -- a device counts as online this long after its last message
+  missing_secs = 120,   -- a device raises an alert after being silent for this long
   update_secs = 240,    -- how long a device may take to update before it counts as failed
   parallel_updates = 8, -- devices updating at the same time after the first group
 }

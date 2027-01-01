@@ -1,5 +1,6 @@
 -- The main server: hands out releases, runs rollouts and shows the console.
 local strings = require("cc.strings")
+local auth = require("lib.auth")
 local config = require("config")
 local files = require("lib.files")
 local github = require("lib.github")
@@ -7,15 +8,17 @@ local net = require("lib.net")
 local releases = require("lib.releases")
 local sha1 = require("lib.sha1")
 local ui = require("lib.ui")
+local Health = require("server.health")
 local Rollout = require("server.rollout")
 
 local CHUNK = 16 * 1024
-local HELP = "update, rollback, approve <id>, retry <id>"
+local HELP = "update, rollback, pair <id> <code>, forget <id>, timeout <id> <seconds>, approve <id>, retry <id>"
 
 return function(ctx, device)
   local dataDir = fs.combine(ctx.base, "data")
   local devicesFile = fs.combine(dataDir, "devices.tbl")
   local rolloutFile = fs.combine(dataDir, "rollout.tbl")
+  local keysFile = fs.combine(dataDir, "keys.tbl")
   local logFile = fs.combine(dataDir, "server.log")
   local lines, jobs = {}, {}
   local busy, modems, heardDevice = nil, 0, false
@@ -52,6 +55,18 @@ return function(ctx, device)
     devices = files.loadTable(devicesFile), state = files.loadTable(rolloutFile),
   })
 
+  local health = Health.new({ now = rollout.now, config = config, log = log, rollout = rollout })
+
+  local deviceKeys = files.loadTable(keysFile) or {}
+  local proofs = {} -- what unpaired devices sent to have their code checked
+  for id, key in pairs(deviceKeys) do net.setKey(id, key) end
+
+  local function setKey(id, key)
+    deviceKeys[id] = key
+    files.saveTable(keysFile, deviceKeys)
+    net.setKey(id, key)
+  end
+
   local function save(force)
     if not (rollout.dirty or force) then return end
     rollout.dirty = false
@@ -64,13 +79,18 @@ return function(ctx, device)
 
   local handlers = {}
 
-  function handlers.hello(id, body)
+  -- `trust` comes from net.decode, `paired` tells whether both sides have the same key.
+  -- Unsigned messages are still accepted, see "Switching over" in PLAN.md.
+  function handlers.hello(id, body, trust, paired)
+    if not paired then proofs[id] = body.proof end
+    if trust == "bad" then return { paired = paired } end
     heardDevice = true
+    body.paired = paired
     local update = rollout:hello(id, body)
     if ctx.trial then update = nil end
     save()
     os.queueEvent("baseos_status")
-    return { update = update }
+    return { update = update, paired = paired }
   end
 
   function handlers.manifest(_, body)
@@ -82,8 +102,8 @@ return function(ctx, device)
   end
 
   local cachedKey, cachedData
-  function handlers.file(id, body)
-    rollout:touch(id)
+  function handlers.file(id, body, trust)
+    if trust ~= "bad" then rollout:touch(id) end
     local manifest = handlers.manifest(id, body)
     if not manifest.files[body.path] then error("unknown file", 0) end
     local key = manifest.version .. "/" .. body.path
@@ -98,14 +118,19 @@ return function(ctx, device)
   local function network()
     while true do
       local _, _, channel, _, raw = os.pullEvent("modem_message")
-      local message = channel == net.SERVER and net.decode(raw)
+      local message, trust
+      if channel == net.SERVER then message, trust = net.fromDevice(raw) end
       local handler = message and message.id and handlers[message.t]
       if handler and type(message.body) == "table" then
-        local ok, result = pcall(handler, message.from, message.body)
-        net.send(net.channel(message.from), {
+        local id = message.from
+        -- Right after pairing, a device waits for a signed answer before it uses its new key.
+        local paired = trust == "signed"
+          or deviceKeys[id] ~= nil and message.body.proof == auth.proof(deviceKeys[id], id)
+        local ok, result = pcall(handler, id, message.body, trust, paired)
+        net.toDevice(id, {
           t = "reply", id = message.id,
           body = ok and result or nil, err = not ok and tostring(result) or nil,
-        })
+        }, not paired)
       end
     end
   end
@@ -145,6 +170,7 @@ return function(ctx, device)
         ctx.reportFailure(target, "download", "release is damaged")
       end
       rollout:tick()
+      health:tick()
       save(os.epoch("utc") - lastSave > 60000)
       sleep(1)
     end
@@ -153,7 +179,7 @@ return function(ctx, device)
   -- Commands --------------------------------------------------------------
 
   local function pokeDevices()
-    for id in pairs(rollout.devices) do net.send(net.channel(id), { t = "poke" }) end
+    for id in pairs(rollout.devices) do net.toDevice(id, { t = "poke" }) end
   end
 
   local commands = {}
@@ -168,9 +194,14 @@ return function(ctx, device)
       local _, reason = rollout:start(version)
       error(reason, 0)
     end
+    local manifest = github.manifest(version)
+    local current = releases.manifest(ctx.releases, state.target)
+    if option ~= "force" and current and releases.sameFiles(manifest, current) then
+      return "Already up to date, " .. version:sub(1, 7) .. " changes nothing for the computers"
+    end
     busy = "Downloading " .. version:sub(1, 7)
     releases.prune(ctx.releases, { ctx.version, state.target, state.previous })
-    releases.install(ctx.releases, github.manifest(version), function(path)
+    releases.install(ctx.releases, manifest, function(path)
       ctx.alive()
       local data = github.file(version, path)
       -- Catch typing mistakes before any computer runs the release.
@@ -203,6 +234,44 @@ return function(ctx, device)
     if not ok then error(err, 0) end
     pokeDevices()
     return "Will try again"
+  end
+
+  function commands.pair(id, ...)
+    id = tonumber(id)
+    local code = auth.parseCode(table.concat({ ... }))
+    if not id or not code then error("Usage: pair <id> <code>, as shown on the device", 0) end
+    if not proofs[id] then error("Computer #" .. id .. " is not waiting to be paired. If it shows a code, try again in a few seconds", 0) end
+    local key = auth.deriveKey(id, code)
+    if auth.proof(key, id) ~= proofs[id] then
+      error("Wrong code. Compare it with the screen of computer #" .. id, 0)
+    end
+    setKey(id, key)
+    proofs[id] = nil
+    net.toDevice(id, { t = "poke" })
+    return rollout:name(id) .. " is paired"
+  end
+
+  function commands.forget(id)
+    id = tonumber(id)
+    local name = id and rollout:name(id)
+    local ok, err = rollout:forget(id)
+    if not ok then error(err, 0) end
+    setKey(id, nil)
+    return "Forgot " .. name
+  end
+
+  function commands.timeout(id, seconds)
+    local entry = rollout.devices[tonumber(id)]
+    if not entry then error("unknown device", 0) end
+    local value = tonumber(seconds)
+    if seconds ~= "default" and not (value and value >= 0) then
+      error("Usage: timeout <id> <seconds>, 0 for no alerts, or 'default'", 0)
+    end
+    entry.timeout = value
+    rollout.dirty = true
+    local limit = health:limit(entry)
+    return rollout:name(tonumber(id)) .. (limit == 0 and " raises no alert when it is missing"
+      or " counts as missing after " .. limit .. " s")
   end
 
   function commands.help() return HELP end
@@ -259,7 +328,7 @@ return function(ctx, device)
     local ids = {}
     for id in pairs(rollout.devices) do ids[#ids + 1] = id end
     -- Devices that need attention come first.
-    local rank = { failed = 1, ["approve?"] = 2, testing = 3, outdated = 4, offline = 5, ok = 6 }
+    local rank = { failed = 1, missing = 2, ["approve?"] = 3, unpaired = 4, testing = 5, outdated = 6, offline = 7, ok = 8 }
     table.sort(ids, function(a, b)
       local ra = rank[rollout:describe(rollout.devices[a])]
       local rb = rank[rollout:describe(rollout.devices[b])]

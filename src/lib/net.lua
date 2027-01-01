@@ -1,13 +1,30 @@
--- Messages between BaseOS computers. All traffic goes through send() and decode(),
--- which is where signing will be added.
+-- Messages between BaseOS computers.
+--
+-- Signed messages carry the receiver (`to`), a time and a signature (`mac`) in addition
+-- to the usual fields. Releases from before signing ignore these three, so both kinds
+-- can talk to each other.
 --
 -- The messages used for updates (hello, manifest, file) must stay compatible:
 -- old and new releases talk to each other during every rollout.
+local auth = require("lib.auth")
 local M = {}
 
 local PROTOCOL = "baseos"
+local MAX_AGE = 60 * 1000
 M.SERVER = 4210
-local counter = 0
+local counter, lastSent = 0, 0
+local started = os.epoch("utc")
+
+-- The other sides this computer shares a key with. The server uses device IDs as names.
+-- A device uses "server", and "pending" for a code that is not confirmed yet.
+local peers = {}
+
+function M.setKey(name, key)
+  -- Messages from before the start may be repetitions of ones handled back then.
+  peers[name] = key and { sign = auth.signer(key), last = started } or nil
+end
+
+function M.hasKey(name) return peers[name] ~= nil end
 
 function M.channel(id) return 10000 + id % 50000 end
 
@@ -23,8 +40,19 @@ function M.open(channel)
   return count
 end
 
-function M.send(channel, message)
+-- Adds the sender and, if there is a key for `peer`, the signature.
+function M.seal(message, to, peer)
   message.p, message.from = PROTOCOL, os.getComputerID()
+  if peers[peer] then
+    -- Never the same time twice, so the receiver can recognize repeated messages.
+    lastSent = math.max(os.epoch("utc"), lastSent + 1)
+    message.to, message.time = to, lastSent
+    message.mac = peers[peer].sign(message)
+  end
+  return message
+end
+
+local function transmit(channel, message)
   for _, name in ipairs(peripheral.getNames()) do
     if peripheral.hasType(name, "modem") then
       pcall(peripheral.call, name, "transmit", channel, M.channel(message.from), message)
@@ -32,10 +60,53 @@ function M.send(channel, message)
   end
 end
 
-function M.decode(message)
+function M.toServer(message) transmit(M.SERVER, M.seal(message, "server", "server")) end
+
+function M.toDevice(id, message, unsigned)
+  transmit(M.channel(id), M.seal(message, id, not unsigned and id or nil))
+end
+
+-- Checks a received message. Returns it together with how far it can be trusted:
+--   "signed"  it is genuine, new and meant for this computer
+--   "none"    it has no signature, or there is no key to check it with
+--   "bad"     the signature is wrong
+-- Repeated and outdated messages return nil, like everything that is not from BaseOS.
+function M.decode(message, to, name)
   if type(message) ~= "table" or message.p ~= PROTOCOL
     or type(message.from) ~= "number" or type(message.t) ~= "string" then return nil end
-  return message
+  local peer = peers[name]
+  if message.mac == nil or not peer then return message, "none" end
+  local ok, mac = pcall(peer.sign, message)
+  if not ok or mac ~= message.mac or message.to ~= to or type(message.time) ~= "number" then
+    return message, "bad"
+  end
+  local now = os.epoch("utc")
+  if peer.last > now + MAX_AGE then peer.last = 0 end -- the clock was set back
+  if message.time <= peer.last or math.abs(now - message.time) > MAX_AGE then return nil end
+  peer.last = message.time
+  return message, "signed"
+end
+
+function M.fromDevice(raw)
+  return M.decode(raw, "server", type(raw) == "table" and raw.from or nil)
+end
+
+-- Called when the server uses the key of the pending code for the first time.
+function M.onPaired() end
+
+function M.fromServer(raw)
+  local own = os.getComputerID()
+  local message, trust = M.decode(raw, own, "server")
+  if message and message.mac and trust ~= "signed" and peers.pending then
+    message, trust = M.decode(raw, own, "pending")
+    if trust == "signed" then
+      peers.server, peers.pending = peers.pending, nil
+      M.onPaired()
+    end
+  end
+  -- Unsigned messages are still accepted, see "Switching over" in PLAN.md.
+  if trust == "bad" then return nil end
+  return message, trust
 end
 
 -- Ask the server something and wait for its answer. Returns nil, reason on failure.
@@ -45,13 +116,13 @@ function M.request(kind, body, timeout, tries)
     if M.open(own) == 0 then return nil, "no modem attached" end
     counter = counter + 1
     local id = ("%d-%d-%d"):format(os.getComputerID(), os.epoch("utc"), counter)
-    M.send(M.SERVER, { t = kind, id = id, body = body })
+    M.toServer({ t = kind, id = id, body = body })
     local timer = os.startTimer(timeout or 3)
     while true do
       local event, a, channel, _, raw = os.pullEvent()
       if event == "timer" and a == timer then break end
       if event == "modem_message" and channel == own then
-        local message = M.decode(raw)
+        local message = M.fromServer(raw)
         if message and message.t == "reply" and message.id == id then
           os.cancelTimer(timer)
           if message.err then return nil, message.err end

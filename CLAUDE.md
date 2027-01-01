@@ -56,7 +56,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - Base-wide modes: `lockdown` for emergencies, and power saving, which turns off everything not marked essential. Each program defines whether it is essential (door security is, a mob farm isn't). No other modes planned.
 
 ### Health
-- The server keeps a list of every client that has ever connected and checks their health. A missing client raises an alert.
+- The server keeps a list of every client that has ever connected and checks their health. A missing client raises an alert after 2 minutes, adjustable per device. Pocket computers are only watched on request, because they turn off when their owner leaves the game.
 
 ### Notifications
 - A notification center with configurable routing per alert: smart glasses, in-game chat (e.g. reactor emergency), pocket computers and notification monitors placed around the base.
@@ -69,6 +69,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - Unknown players are logged, raise an alert and can trigger events.
 - Some functions are public, e.g. a feeding station or public monitors.
 - Each pocket computer is linked to one player. Dangerous actions also need a PIN.
+- Later, admins can also pair new devices from their pocket computer, not only on the server.
 - Client computers are locked. To use one, a player picks their name from a list and approves the request on their pocket computer. A computer can also be unlocked remotely.
 - Locked computers still show live status; only controls and settings are locked. They relock after 5 minutes of inactivity or immediately from the pocket computer. Later: an action that locks all computers.
 - Lost pocket computers can be revoked and replaced. The main terminal in the server room allows this and all other admin work with an admin password. No recovery codes on pocket computers.
@@ -93,11 +94,13 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - `install.lua`: installer, run with `wget`. It loads some modules from `src/lib` directly from GitHub.
 - `src/boot.lua`: boot loader, installed as `/startup.lua`. **Updates never replace it**, so a change reaches existing computers only by reinstalling. Change it only when unavoidable.
 - `src/main.lua` starts `src/programs/<program>.lua` (`server`, `client`, `pocket`). New farm programs go there.
+- `src/lib/net.lua`: all messages, signed with keys from `src/lib/auth.lua`. `src/lib/pairing.lua`: a device's key and code. `src/server/health.lua`: missing devices.
 - `src/lib/link.lua`: device side of reporting and updating. `src/server/rollout.lua`: rollout decisions, without any I/O.
 - A release is the `src` folder of one commit. Git's own file hashes verify it, so there is no build step or version file.
 - The messages `hello`, `manifest` and `file` must stay compatible, because old and new releases talk to each other during a rollout.
 - On a device, everything lives in `/baseos`: `releases/<commit>`, `boot.tbl` (boot state), `device.tbl` (program, name), `data/` (survives updates).
-- Messages are not signed yet: until roadmap step 2, any player with a modem could send fake updates.
+- Unsigned messages are still accepted until the second part of roadmap step 2, see PLAN.md. Until then, any player with a modem could send fake updates.
+- Keys are in `data/keys.tbl` on the server and `data/key.tbl` on a device. Never log or send them.
 - `.github/workflows/tests.yml` runs `tests/run.sh` for every pull request and every push to `main`, with CraftOS-PC from its author's Ubuntu package source.
 - Run `tests/run.sh` after every change. The emulator implements CC 1.112, ATM10 ships a newer version. Emulator crashes are retried and reported; failed checks never are.
 
