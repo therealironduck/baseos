@@ -10,6 +10,8 @@ Step 2 is built: pairing, signed messages and health checks came with #6, and th
 
 Client and pocket computers only show their status and update themselves so far.
 
+Step 3 is fully designed, see below, and no open questions are left. No code for it exists yet. Work continues on the branch `feat/farm-client`, which so far only contains this plan. Next: the user's go-ahead, then pull request 1. The in-game checks above do not block building it, but should be done before real farms rely on it.
+
 ## How signing works
 
 - **Pairing:** a device without a key shows a random code. `pair <id> <code>` on the server derives the same key from it, so neither key nor code is ever sent. The device's `hello` contains a proof, which lets the server refuse a mistyped code.
@@ -22,16 +24,98 @@ Client and pocket computers only show their status and update themselves so far.
 
 ## Next: step 3, generic farm client and pocket control
 
-See below for the scope. It still needs a design and the user's answers to open questions.
+Decided with the user on 2027-01-01.
+
+### Pull requests
+
+1. **Shared UI and farm program.** Settings, on/off, pulses, inverted outputs, Redstone Relays, monitor display. The server screen gets a clickable farm list next to its command line. Afterwards farms can be set up and switched at the farm and from the server.
+2. **Storage.** `storage` program with the ME Bridge, capability map, stock rules, throughput. Afterwards farms start and stop by AE2 stock.
+3. **Pocket computer.** Home screen and farm list. Afterwards every farm can be controlled from anywhere.
+
+Each one comes with emulator tests (`tests/run.sh`) and updates README.md. The pocket computer's Commands menu follows after these three.
+
+### Installing
+- At the farm itself, the user only installs BaseOS and reads the pairing code. Everything else, including the first setup (name, output side, rule), also works from the server, and from a pocket computer once pull request 3 is done.
+- `farm` is a new program next to `client`. Existing `client` computers stay as they are. Running the installer again and choosing `farm` converts one and keeps its pairing.
+- The installer warns on a computer that is not advanced. Keyboard controls for normal computers are dropped.
+
+### Farm programs in code
+
+A sketch to start from, not a fixed interface. The generic farm and special farms use the same one; the base handles settings, both switches, rules, UI, reporting and restarts.
+
+```lua
+return farm {
+  settings = {
+    { "side", "output", label = "Output" },
+    { "rule", "stock", label = "Run when" },
+    { "empty", "switch", label = "Wait for empty chest", default = true },
+  },
+  status = function(ctx) return { { "Chest", "73%" } } end,
+  start = function(ctx) ctx.output(ctx.settings.side, true) end,
+  stop = function(ctx) ctx.output(ctx.settings.side, false) end,
+}
+```
+
+### Farm
+- One on/off signal or a pulse with configurable timing. Sides are configurable per device, can be inverted, and may belong to a Redstone Relay on a wired modem. No sequences.
+- Rule: several items, each with a start and a stop amount, combined with "any is low" or "all are low". No rule means always wanted. Free conditions (time, energy, other farms) come later, so the format must leave room for them.
+- A new farm starts switched off. After a restart it returns to its previous state.
+- The farm stores its own settings, and that copy is the only real one. Every other screen asks the farm to change them, with the same settings screen everywhere.
+- Until step 4, anyone standing at a farm may use it.
+- Throughput: increases in a watched chest or drawer. Without one, the change of the AE2 stock, labelled as such. BaseOS never moves the items itself.
+
+### Stock
+- One `storage` computer with the ME Bridge reads the items that rules need, about every 10 seconds, and reports to the server. The server passes the amounts on. Devices do not talk to each other.
+- No new amounts for 2 minutes: the farm stops by default. Configurable per farm: stop, stay as it was, or run. Farms without a stock rule are not affected.
+- Items are picked by searching AE2 by name. Typing a full item ID also works.
+
+### Capability map
+- Devices report what they can do, e.g. reading AE2 items. The server combines this and shares it. Features without a provider stay visible but disabled, with the reason. If a provider disappears, farms treat the stock as unknown and the server raises an alert.
+
+### Pocket computer
+- All commands go through the server, which makes revoking a pocket computer easy. No remote control while the server is down.
+- Home screen: one status line, then a menu. Farms is the first entry; Commands follows later, see below.
+- Farms: problems first, then by name. A farm opens with an on/off button and all its settings. Every paired pocket computer may control farms until step 4.
+- An offline farm shows "not reachable". Commands are never stored for later.
+
+### Shared UI
+- Goal: once a client is installed and paired, everything about it can be controlled from the server or a pocket computer. Nothing may exist only on the client's own screen.
+- Clients describe their screen and settings as data. The same description is shown on the client, the pocket computer and the server.
+- No custom screens for single programs. If a farm needs something special, it becomes a general UI element that every device can show.
+- Layouts adapt to the screen: computer, pocket computer, and external monitors of any size.
+- Only advanced computers, pocket computers and monitors are supported. Everything is clickable; typing is only needed for names and numbers.
+- A monitor at a farm shows name, state, reason and throughput. Display only until step 4, because a monitor does not say who touched it.
+
+### Failures
+- If a farm cannot control its output, it shows an error and the server raises an alert. If only the watched chest is missing, it keeps running and shows a warning.
+
+### Later, not part of step 3
+- Commands on the pocket computer: the server's command line, including `pair` and `update`. Only on pocket computers marked with `admin <id>`, which works at the server only. A PIN follows with step 4.
+
+### Mod facts for this step
+
+Read from the source of AP 0.8.2a, CC 1.120.2 and AE2 19.2.20 on 2027-01-01, not tested in-game.
+
+- ME Bridge: type `me_bridge`, needs a channel. Check `isOnline()` first: without power, items look absent instead of causing an error. `getItem({ name = ... })` returns only the first match, so add up `getItems(filter)` for items with variants. Absent: `nil`. Unknown name: `nil, "ITEM_NOT_FOUND"`. Every query rebuilds AE2's full stock list, so prefer one query over many. No event for stock changes.
+- `craftItem` needs an explicit `count`; the default is 2^31-1.
+- Chests and Functional Storage drawers work as CC inventories, also over wired modems. An ME Interface only shows its own slots.
+- Redstone Relay: type `redstone_relay`, same methods as `redstone`. CC before 1.121 may lose redstone output when the world loads, so set outputs again at every start.
+- Pocket computers have one upgrade slot, which the ender modem takes, so a player detector does not fit as well. They run in the inventory, but not in a chest or a Curios slot.
+- Computers stop when their chunk unloads. The user keeps the whole base loaded, also while nobody is online. FTB Chunks allows 25 forced chunks by default and needs a permission or `force_load_mode` for offline loading; list the setting in README.md once it is used.
 
 ## After that
 
 The order is a proposal.
 
-3. **Generic farm client and pocket control.** Redstone on until item X reaches amount Y, with everything configurable; both on/off switches; throughput; live status and control from the pocket computer. Includes reading AE2 through the ME Bridge. A storage client could broadcast stock levels, so farms still work when the server is down.
+3. **Generic farm client and pocket control.** Redstone on until item X reaches amount Y, with everything configurable; both on/off switches; throughput; live status and control from the pocket computer. Includes reading AE2 through the ME Bridge. Designed in detail above.
 4. **Players and access.** Roles, rooms, guests with expiry, doors, lock all and unlock all, locked computers approved from the pocket computer, admin terminal.
 5. **Events, notifications, statistics, displays.** Lockdown and power saving, notification routing, smart glasses, chat, server room monitors.
 6. **Stock-based automation and special farms.** Later also crafting from the pocket computer and redundant reactor control.
+
+## Setting up another computer
+
+- Clone the repository and check out `feat/farm-client`. Needed for tests and the bench: Python, `just`, tmux, and CraftOS-PC or Nix to fetch it, see README.md.
+- The test bench's computers and their pairings exist only on the computer they were created on. `just run` starts a fresh bench and replaces one that is already running, so check with `tmux has-session -t =baseos-bench` first.
 
 ## Small things noticed along the way
 

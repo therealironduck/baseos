@@ -17,6 +17,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - Control and monitor everything from anywhere: pocket computer, monitors and smart glasses (the AR goggles).
 - A server room with the main server and displays for production, errors and throughput.
 - One client computer per farm or function (farm, door, alarm, notification monitor, storage, ...). Each client manages its own job.
+- After a client is installed and paired, everything about it can be controlled from the main server or a pocket computer. No functions or screens that exist only on the client.
 - Scale to several hundred computers without having to visit them for maintenance.
 
 ## Constraints
@@ -24,6 +25,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - Unmodified ATM10 pack: no extra mods, and nothing players must install.
 - The user owns the Minecraft server, so server-side config changes are allowed. Use them where they help, and list each one in README.md with file, setting, value and reason.
 - Must run on CC:Tweaked. Plain Lua by default.
+- Only advanced computers, pocket computers and monitors are supported.
 - No web dashboard, Discord integration or other interface outside the game.
 - The GitHub repository will be public. Never commit secrets, keys or PINs.
 - Assume ender modems, AE2 and access to all dimensions from the start. About 80-90% of the system is in one dimension.
