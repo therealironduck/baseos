@@ -173,6 +173,73 @@ end)
 os.epoch = realEpoch
 assert(ok, err)
 
+-- Settings.
+local fields, outputs = env.require("lib.fields"), env.require("lib.outputs")
+local number = { kind = "number", min = 0.5, max = 10 }
+assert(fields.check(number, "2.5") == 2.5 and fields.check(number, 10) == 10)
+for _, wrong in ipairs({ "", "abc", 0, 11, 0 / 0, math.huge, true, {} }) do
+  assert(fields.check(number, wrong) == nil, "a wrong number was accepted: " .. tostring(wrong))
+end
+local text, choice = { kind = "text" }, { kind = "choice", options = { { "", "none" }, { "a", "A" } } }
+assert(fields.check(text, "  Mob\nfarm ") == "Mob farm" and not fields.check(text, "  ") and not fields.check(text, ("x"):rep(31)))
+assert(fields.check(choice, "") == "" and fields.check(choice, "a") == "a" and not fields.check(choice, "b"))
+assert(fields.check({ kind = "switch" }, false) == false and fields.check({ kind = "switch" }, 1) == nil)
+assert(fields.check({ kind = "future" }, 1) == nil)
+
+-- Pulses: 1 s on, 3 s off, looked at every 50 ms.
+local pulse, changes, last = {}, {}, false
+for time = 0, 8000, 50 do
+  local on = outputs.pulse(pulse, time, 1, 3)
+  if on ~= last then changes[#changes + 1] = time last = on end
+end
+assert(table.concat(changes, " ") == "0 1000 4000 5000 8000", table.concat(changes, " "))
+
+-- The settings screen in several sizes, with more rows than fit.
+local Panel = env.require("lib.panel")
+local entries = {}
+for index = 1, 30 do entries[index] = { id = "f" .. index, kind = "number", label = "Setting number " .. index, value = index } end
+entries[1] = { id = "long", kind = "choice", label = "Output", value = "x", options = { { "x", "a very long name of a relay somewhere" } } }
+local description = { status = { text = "RUNNING", color = "good", reason = ("word "):rep(20) }, enabled = true,
+  info = { { "Version", "abc" } }, fields = entries }
+for _, size in ipairs({ { 51, 19 }, { 26, 20 }, { 15, 6 }, { 7, 5 } }) do
+  local width, height = table.unpack(size)
+  local view = window.create(term.current(), 1, 1, width, height, false)
+  local before, set = term.redirect(view), {}
+  local panel = Panel.new(function(id, value) set[#set + 1] = id .. "=" .. tostring(value) end)
+  local function draw() panel:draw(description, 1, 1, width, height) panel:showCursor() end
+  local function line(y) return (view.getLine(y)) end
+  draw()
+  panel:event("mouse_click", 1, width - 3, 1)
+  assert(set[1] == "enabled=false", "the button must work at width " .. width)
+  for _ = 1, 30 do panel:event("mouse_click", 1, width, height) draw() end
+  panel:event("mouse_click", 1, 2, height) draw()
+  assert(panel:isTyping(), "the last setting must be reachable with the arrows")
+  panel:event("char", "5") draw()
+  panel:event("key", keys.enter) draw()
+  assert(set[2] == "f30=305", tostring(set[2]))
+  panel:event("mouse_scroll", -100) draw()
+  if width == 26 then assert(line(1):find("RUNNING") and line(1):find("TURN OFF"), line(1)) end
+  term.redirect(before)
+end
+
+-- Controlling a device from the server.
+local clock, sent = 0, {}
+local remote = module("server/remote.lua").new({ now = function() return clock end, send = function(id, m) sent[#sent + 1] = id .. m.t end })
+remote:open(5)
+assert(remote:state() == "loading" and remote:set("a", 1), "nothing may be sent before the device answered")
+remote:receive(6, { panel = {} })
+assert(remote:state() == "loading", "another device answered")
+remote:receive(5, { panel = {} })
+assert(remote:state() == "ready" and not remote:set("a", 1) and remote.pending)
+remote:receive(5, { panel = {}, answer = { id = 1, problem = "no" } })
+assert(not remote.pending and remote.notice == "no")
+remote:set("a", 2)
+clock = 5000 remote:tick()
+assert(not remote.pending and remote.notice, "a lost change must be reported")
+clock = 8000 remote:tick()
+assert(remote:state() == "silent" and remote:set("a", 1), "nothing may be sent to a device that is gone")
+assert(table.concat(sent, " ") == "5watch 5set 5set 5watch 5watch", table.concat(sent, " "))
+
 local out = {}
 local mac = sha256.hmac("secret")
 for _, size in ipairs({ 0, 1, 55, 56, 63, 64, 65, 119, 120, 1000, 20000 }) do

@@ -40,6 +40,83 @@ function _G.testScreen()
   return table.concat(lines, "\n")
 end
 
+-- Simulated peripherals. /test/peripherals lists them as { [name] = { type, width, height } },
+-- so they survive a restart. testPlug() attaches or, without a type, removes one.
+local fakes, real = {}, {}
+for name, value in pairs(peripheral) do real[name] = value end
+
+local function create(name, kind, baseWidth, baseHeight)
+  local methods = {}
+  if kind == "redstone_relay" then
+    local outputs = {}
+    function methods.setOutput(side, on)
+      if outputs[side] ~= on then
+        outputs[side] = on
+        local file = fs.open("/test/relay.log", "a")
+        file.writeLine(("%d %s %s %s"):format(os.epoch("utc"), name, side, tostring(on)))
+        file.close()
+      end
+    end
+    function methods.getOutput(side) return outputs[side] == true end
+  elseif kind == "monitor" then
+    -- The size is the one at text scale 1.
+    local scale = 1
+    methods = window.create(term.native(), 1, 1, baseWidth, baseHeight, false)
+    function methods.getTextScale() return scale end
+    function methods.setTextScale(new)
+      if new == scale then return end
+      scale = new
+      methods.reposition(1, 1, math.max(1, math.floor(baseWidth / new)), math.max(1, math.floor(baseHeight / new)))
+      os.queueEvent("monitor_resize", name)
+    end
+  end
+  fakes[name] = { kind = kind, methods = methods }
+end
+
+function _G.testPlug(name, kind, ...)
+  local saved = {}
+  if fs.exists("/test/peripherals") then
+    local file = fs.open("/test/peripherals", "r")
+    saved = textutils.unserialize(file.readAll())
+    file.close()
+  end
+  saved[name] = kind and { kind, ... } or nil
+  local file = fs.open("/test/peripherals", "w")
+  file.write(textutils.serialize(saved))
+  file.close()
+  if kind then create(name, kind, ...) else fakes[name] = nil end
+  os.queueEvent(kind and "peripheral" or "peripheral_detach", name)
+end
+
+function _G.testMonitor(name)
+  local monitor, lines = fakes[name].methods, {}
+  local _, rows = monitor.getSize()
+  for y = 1, rows do lines[y] = (monitor.getLine(y)) end
+  return ("%g\n"):format(monitor.getTextScale()) .. table.concat(lines, "\n")
+end
+
+if fs.exists("/test/peripherals") then
+  local file = fs.open("/test/peripherals", "r")
+  for name, entry in pairs(textutils.unserialize(file.readAll())) do create(name, table.unpack(entry)) end
+  file.close()
+end
+
+function peripheral.getNames()
+  local names = real.getNames()
+  for name in pairs(fakes) do names[#names + 1] = name end
+  return names
+end
+function peripheral.isPresent(name) return fakes[name] ~= nil or real.isPresent(name) end
+function peripheral.hasType(name, kind)
+  if fakes[name] then return fakes[name].kind == kind end
+  return real.hasType(name, kind)
+end
+function peripheral.call(name, method, ...)
+  if fakes[name] then return fakes[name].methods[method](...) end
+  return real.call(name, method, ...)
+end
+function peripheral.wrap(name) return fakes[name] and fakes[name].methods or real.wrap(name) end
+
 local function poll()
   while true do
     if fs.exists("/test/in.lua") then

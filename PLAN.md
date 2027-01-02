@@ -8,9 +8,9 @@ Step 1 is built and confirmed in ATM10: installer, boot loader, updater with rol
 
 Step 2 is built: pairing, signed messages and health checks came with #6, and the release after it refuses unsigned messages. The user has not yet confirmed any of it in-game: run `update`, then pair every computer until the server lists none as `unpaired`.
 
-Client and pocket computers only show their status and update themselves so far.
+Step 3 is fully designed, see below, and no open questions are left. Work happens on the branch `feat/farm-client`. Pull request 1 is built there and its emulator tests pass, but nothing of it has been tried in-game or in the test bench. Next: merge it, then pull request 2. The in-game checks above do not block building it, but should be done before real farms rely on it.
 
-Step 3 is fully designed, see below, and no open questions are left. No code for it exists yet. Work continues on the branch `feat/farm-client`, which so far only contains this plan. Next: the user's go-ahead, then pull request 1. The in-game checks above do not block building it, but should be done before real farms rely on it.
+To settle before pull request 2: amounts go through the server, so a farm with a stock rule stops 2 minutes after the server goes down, unless it is set to run on. CLAUDE.md wants clients to keep working for a day without the server.
 
 ## How signing works
 
@@ -28,7 +28,7 @@ Decided with the user on 2027-01-01.
 
 ### Pull requests
 
-1. **Shared UI and farm program.** Settings, on/off, pulses, inverted outputs, Redstone Relays, monitor display. The server screen gets a clickable farm list next to its command line. Afterwards farms can be set up and switched at the farm and from the server.
+1. **Shared UI and farm program.** Built. Settings, on/off, pulses, inverted outputs, Redstone Relays, monitor display. The server screen gets a clickable farm list next to its command line. Afterwards farms can be set up and switched at the farm and from the server.
 2. **Storage.** `storage` program with the ME Bridge, capability map, stock rules, throughput. Afterwards farms start and stop by AE2 stock.
 3. **Pocket computer.** Home screen and farm list. Afterwards every farm can be controlled from anywhere.
 
@@ -39,22 +39,13 @@ Each one comes with emulator tests (`tests/run.sh`) and updates README.md. The p
 - `farm` is a new program next to `client`. Existing `client` computers stay as they are. Running the installer again and choosing `farm` converts one and keeps its pairing.
 - The installer warns on a computer that is not advanced. Keyboard controls for normal computers are dropped.
 
-### Farm programs in code
+### How it is built
 
-A sketch to start from, not a fixed interface. The generic farm and special farms use the same one; the base handles settings, both switches, rules, UI, reporting and restarts.
-
-```lua
-return farm {
-  settings = {
-    { "side", "output", label = "Output" },
-    { "rule", "stock", label = "Run when" },
-    { "empty", "switch", label = "Wait for empty chest", default = true },
-  },
-  status = function(ctx) return { { "Chest", "73%" } } end,
-  start = function(ctx) ctx.output(ctx.settings.side, true) end,
-  stop = function(ctx) ctx.output(ctx.settings.side, false) end,
-}
-```
+- `src/lib/app.lua` is the base of every device program. A program lists its settings as data; the base stores, shows and checks them, and answers the server.
+- `src/lib/farm.lua` adds both switches and redstone outputs. `src/programs/farm.lua` is just a list of settings. Rules go into `wanted()` in `farm.lua`. Code for special farms (own status lines, own start and stop) is added when the first one needs it.
+- `src/lib/panel.lua` draws a device's description and edits its settings, in any size. The device and the server both use it, and the pocket computer will.
+- Messages: the server sends `watch` to get a description and to hear about changes for 10 seconds, and `set` to change one setting. The device answers with `panel`. Every `hello` carries a short `state` for the lists. Devices only accept signed `watch` and `set`.
+- `src/server/remote.lua` handles one open device. For pocket computers, the server needs one of these per viewer.
 
 ### Farm
 - One on/off signal or a pulse with configurable timing. Sides are configurable per device, can be inverted, and may belong to a Redstone Relay on a wired modem. No sequences.
@@ -121,5 +112,4 @@ The order is a proposal.
 
 - The emulator once froze completely during a reboot in `test_client_crashes_on_start` (2027-01-01). It did not happen again in 22 more runs, nor in 22 runs of the code before signing.
 - Pairing, `update` and `rollback` from an admin's pocket computer. The user definitely wants this. It needs a way to tell admins from other players (step 4).
-- Making a device wait for approval currently means editing `/baseos/device.tbl` by hand. It should become a setting.
 - The emulator has CC 1.112, the pack lists 1.120.2. Note any differences found in-game here.

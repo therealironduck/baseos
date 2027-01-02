@@ -3,23 +3,43 @@
 > [!NOTE]
 > This project is vibe coded: nearly all of the code is written by AI (Claude). It is a hobby project, so use it at your own risk.
 
-A ComputerCraft system for controlling and monitoring a whole Minecraft base in All the Mods 10. So far it can install itself, keep every computer up to date and notice when one goes missing. See [CLAUDE.md](CLAUDE.md) for the project brief.
+A ComputerCraft system for controlling and monitoring a whole Minecraft base in All the Mods 10. So far it can install itself, keep every computer up to date, notice when one goes missing, and switch farms on and off. See [CLAUDE.md](CLAUDE.md) for the project brief.
 
 ## Installing
 
-Every computer needs a modem that reaches the server, ideally an ender modem. Install the server first, then the other devices, always with the same command:
+Every computer has to be an advanced one and needs a modem that reaches the server, ideally an ender modem. Install the server first, then the other devices, always with the same command:
 
 ```
 wget run https://raw.githubusercontent.com/therealironduck/baseos/main/install.lua
 ```
 
-It asks for the type (`server`, `client` or `pocket`) and a name. To skip the questions, add them to the end: `... install.lua client "Mob farm"`. The server downloads from GitHub, all other devices from the server.
+It asks for the type (`server`, `farm`, `client` or `pocket`) and a name. To skip the questions, add them to the end: `... install.lua client "Mob farm"`. The server downloads from GitHub, all other devices from the server.
+
+To turn an existing client into a farm, stop BaseOS on it with Ctrl+T and run the installer again with the type `farm`. It stays paired.
 
 ## Pairing
 
 A new computer shows a line such as `pair 3 K7MF-2XQ9`. Type it on the server. From then on, both sign their messages, so other computers cannot send commands in their name. Pairing survives updates and restarts.
 
 Unpaired computers are listed as `unpaired`. Until they are paired, they get no updates and the server ignores what they report.
+
+## Farms
+
+A farm computer switches one redstone signal. Everything about it can be set on its own screen or from the server: click `FARMS` there, then the farm. Changes show up on both at once.
+
+A new farm is switched off. Choose its output, then click `TURN ON`. After a restart or an update, it continues the way it was.
+
+| Setting | What it does |
+|---|---|
+| Output | The side of the computer with the redstone signal, or a side of a Redstone Relay on a wired modem |
+| Inverted | The signal is on while the farm is stopped. A computer that is turned off gives no signal, so such a farm then runs |
+| Signal | Steady, or pulses with their own on and off times |
+| Monitor | Where the farm shows its state: monitors that touch the computer, one on a wired modem, or none. Monitors only display, they do not react to touches |
+| Updates | Automatic, or ask first. Then type `approve <id>` on the server for every update |
+
+If a farm cannot reach its output, for example because the relay is gone, it shows an error and the server raises an alert. A farm that is offline cannot be changed, and nothing is saved for later.
+
+The name and the update setting exist on every computer. Click it in the `DEVICES` list.
 
 ## Missing computers
 
@@ -44,7 +64,7 @@ Push to `main`, then type a command on the server:
 
 A device keeps its new version only if it starts and can still receive updates. Otherwise it returns to the old one by itself. If the server or one of the first devices fails, everything returns to the old version.
 
-To make a device wait for approval, add `updates = "manual"` to `/baseos/device.tbl` on it and reboot.
+To make a device wait for approval, change its setting `Updates` to `ask first`.
 
 ## Development
 
@@ -59,7 +79,7 @@ The commands need [just](https://just.systems), and the test bench needs tmux. C
 
 ### Test bench
 
-A tmux session with a server, two clients and a pocket computer, each emulated in its own pane. They install themselves from your working tree. After changing the code, type `update` on the server to roll it out, no commit needed. Every `just run` starts from empty computers.
+A tmux session with a server, a farm, a client and a pocket computer, each emulated in its own pane. They install themselves from your working tree. After changing the code, type `update` on the server to roll it out, no commit needed. Every `just run` starts from empty computers.
 
 | Key | In the selected pane |
 |---|---|

@@ -1,6 +1,6 @@
 -- BaseOS installer. On a new computer run:
 --   wget run https://raw.githubusercontent.com/therealironduck/baseos/main/install.lua
--- Optional arguments: <server|client|pocket> <name>
+-- Optional arguments: <server|farm|client|pocket> <name>
 local REPO = settings.get("baseos.repo", "therealironduck/baseos")
 local BRANCH = settings.get("baseos.branch", "main")
 local RAW = settings.get("baseos.raw_url", "https://raw.githubusercontent.com")
@@ -29,10 +29,13 @@ end
 
 local program, label = ...
 print("BaseOS installer")
-local PROGRAMS = { server = true, client = true, pocket = true }
+if not term.isColor() then
+  printError("This is not an advanced computer. BaseOS needs one, because everything is controlled by clicking.")
+end
+local PROGRAMS = { server = true, farm = true, client = true, pocket = true }
 if pocket and not program then program = "pocket" end
 while not PROGRAMS[program] do
-  write("Type (server/client/pocket): ")
+  write("Type (server/farm/client/pocket): ")
   program = read():lower()
 end
 if not label then
@@ -63,6 +66,9 @@ local ok, err = pcall(function()
     fetch = function(path) return github.file(manifest.version, path) end
   end
 
+  if not (manifest.files and manifest.files["programs/" .. program .. ".lua"]) then
+    error("the server is too old for the type '" .. program .. "'. Type 'update' on it first", 0)
+  end
   print("Installing " .. manifest.version:sub(1, 7) .. "...")
   releases.install(RELEASES, manifest, function(path, info)
     print("  " .. path)

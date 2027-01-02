@@ -17,7 +17,7 @@ COMPUTER, POCKET = (51, 19), (26, 20)
 # id: (program, name, screen size)
 DEVICES = {
     0: ("server", "Main", COMPUTER),
-    1: ("client", "Farm", COMPUTER),
+    1: ("farm", "Farm", COMPUTER),
     2: ("client", "Doors", COMPUTER),
     3: ("pocket", "Pocket", POCKET),
 }

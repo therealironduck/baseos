@@ -170,6 +170,20 @@ class Network:
 
     def type(self, text): self.lua(0, f"testType({json.dumps(text)})")
 
+    def click(self, id, text, timeout=10):
+        """Clicks the first line of a screen that starts with this text, or else contains it."""
+        def find():
+            lines = list(enumerate(self.screen(id).split("\n"), 1))
+            for y, line in sorted(lines, key=lambda entry: not entry[1].strip().startswith(text.strip())):
+                if text in line:
+                    self.lua(id, f"os.queueEvent('mouse_click', 1, {line.index(text) + 1}, {y})")
+                    return True
+        self.wait(f"'{text}' on screen {id}", find, timeout)
+
+    def enter(self, id, text, old=""):
+        """Replaces the text in an input field and saves it."""
+        self.lua(id, f"for _ = 1, {len(old)} do os.queueEvent('key', keys.backspace, false) end testType({json.dumps(text)})")
+
     def screen(self, id): return self.lua(id, "return testScreen()")
 
     def reboot(self, id): self.lua(0, f"peripheral.call('computer_{id}', 'reboot')")

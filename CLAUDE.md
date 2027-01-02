@@ -95,9 +95,10 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 
 - `install.lua`: installer, run with `wget`. It loads some modules from `src/lib` directly from GitHub.
 - `src/boot.lua`: boot loader, installed as `/startup.lua`. **Updates never replace it**, so a change reaches existing computers only by reinstalling. Change it only when unavoidable.
-- `src/main.lua` starts `src/programs/<program>.lua` (`server`, `client`, `pocket`). New farm programs go there.
+- `src/main.lua` starts `src/programs/<program>.lua` (`server`, `farm`, `client`, `pocket`). New farm programs go there.
+- `src/lib/app.lua`: base of every device program, its settings are data. `src/lib/farm.lua`: base of farms. `src/lib/panel.lua`: shows and changes settings, on the device and on the server.
 - `src/lib/net.lua`: all messages, signed with keys from `src/lib/auth.lua`. `src/lib/pairing.lua`: a device's key and code. `src/server/health.lua`: missing devices.
-- `src/lib/link.lua`: device side of reporting and updating. `src/server/rollout.lua`: rollout decisions, without any I/O.
+- `src/lib/link.lua`: device side of reporting and updating. `src/server/rollout.lua`: rollout decisions, without any I/O. `src/server/console.lua`: the server's screen. `src/server/remote.lua`: settings of another device.
 - A release is the `src` folder of one commit. Git's own file hashes verify it, so there is no build step or version file.
 - The messages `hello`, `manifest` and `file` must stay compatible, because old and new releases talk to each other during a rollout.
 - On a device, everything lives in `/baseos`: `releases/<commit>`, `boot.tbl` (boot state), `device.tbl` (program, name), `data/` (survives updates).
