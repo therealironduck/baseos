@@ -23,7 +23,7 @@ def shows(net, id, text, timeout=20): net.wait(f"'{text}' on screen {id}", lambd
 
 
 def serves(net, id, number):
-    net.wait(f"server {id} on port {number}", lambda: f"port {number} " in net.screen(id).split("\n")[0], 40)
+    net.wait(f"server {id} on port {number}", lambda: f"port {number} " in net.screen(id), 40)
 
 
 def pair(net, id, server):

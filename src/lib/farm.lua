@@ -83,7 +83,7 @@ return function(program)
       if not rate or measured == "" and #app:get("rules") == 0 then return nil end
       if missingChest then return nil, { "Produced", "chest is missing", "warn" } end
       local text = fields.amount(rate:perHour(os.epoch("utc"))) .. " / h"
-      if measured == "" then return "AE2 +" .. text, { "AE2 stock change", "+" .. text } end
+      if measured == "" then return "AE2 +" .. text, { "AE2 stock", "+" .. text } end
       return text, { "Produced", text }
     end
 
@@ -162,6 +162,7 @@ return function(program)
     end
 
     settings[#settings + 1] = rules.settings(stock)
+    settings[#settings + 1] = { id = "other_title", kind = "heading", title = true, label = "GENERAL" }
     settings[#settings + 1] = { id = "measure", kind = "choice", label = "Measure", default = "", options = Throughput.options }
     group.load(ctx.base)
     app = App.new(ctx, device, {

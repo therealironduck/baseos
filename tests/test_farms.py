@@ -5,6 +5,7 @@ from test_network import OPTIONAL, devices
 from test_updates import MAIN, note
 
 FARM, CLIENT = 1, 2
+BACK = "\x1b"  # the arrow on the back button
 
 
 def farms(test, devices=None, settings=None):
@@ -23,18 +24,35 @@ def shows(net, id, *texts):
     net.wait(f"{texts} on screen {id}", lambda: all(text in net.screen(id) for text in texts), 15)
 
 
+def scroll(net, id, steps):
+    net.lua(id, f"os.queueEvent('mouse_scroll', {steps}, 5, 8)")
+    time.sleep(0.3)
+
+
+def find(net, id, text):
+    """Scrolls until a line of the settings is visible."""
+    scroll(net, id, -50)
+    for _ in range(12):
+        if text in net.screen(id): return
+        scroll(net, id, 3)
+    raise AssertionError(f"no '{text}' on screen {id}:\n{net.screen(id)}")
+
+
 def choose(net, id, label, option):
-    """Picks an option of a setting, on whichever screen shows it."""
-    net.click(id, label + "  ")  # not the line that says what is missing
+    """Picks an option of a setting, on whichever screen shows it. Scrolls back to the top."""
+    label += "  "  # not the line that says what is missing
+    find(net, id, label)
+    net.click(id, label)
     shows(net, id, "CANCEL")
     net.click(id, f"  {option}")
-    shows(net, id, "SETTINGS")
+    net.wait("choice", lambda: "CANCEL" not in net.screen(id))
+    scroll(net, id, -50)
 
 
 def open_farm(net, name="Mobs"):
-    net.click(0, " FARMS ")
+    net.click(0, "FARMS")
     net.click(0, name)
-    shows(net, 0, "< BACK", "SETTINGS")
+    shows(net, 0, BACK, "SETTINGS")
 
 
 @farms
@@ -91,21 +109,20 @@ def test_farm_controlled_from_the_server(net):
     net.enter(0, " ", "Wither farm")
     shows(net, 0, "Name must not be empty")
     net.click(0, "CANCEL")
-    net.lua(0, "os.queueEvent('mouse_scroll', 20, 5, 8)")
     choose(net, 0, "Updates", "ask first")
     net.wait("update setting", lambda: 'updates = "manual"' in devices(net))
-    net.click(0, "< BACK")
+    net.click(0, BACK)
     shows(net, 0, "Wither farm", "OFF", "Switched off")
     # Everything survives a restart of both.
     net.kill()
     net.start()
     net.wait("restart", lambda: net.boots(0) > 1 and net.boots(FARM) > 1, 40)
-    net.click(0, " FARMS ", 20)
+    net.click(0, "FARMS", 20)
     shows(net, 0, "Wither farm", "Switched off")
     # Programs without an on/off switch have settings, too.
-    net.click(0, " DEVICES ")
-    net.click(0, "2    Doors")
-    shows(net, 0, "Doors (#2)", "SETTINGS", "Program")
+    net.click(0, "DEVICES")
+    net.click(0, "Doors")
+    shows(net, 0, "Doors (#2)", "SETTINGS", "ABOUT", "Program")
     assert "TURN" not in net.screen(0)
 
 
@@ -137,10 +154,10 @@ def test_unreachable_farm(net):
     net.turn_off(FARM)
     shows(net, 0, "Not reachable")
     assert "TURN" not in net.screen(0), net.screen(0)
-    net.click(0, "< BACK")
+    net.click(0, BACK)
     shows(net, 0, "OFFLINE", "Not reachable")
     net.click(0, "Mobs")
-    shows(net, 0, "Not reachable", "< BACK")
+    shows(net, 0, "Not reachable", BACK)
     net.turn_on(FARM)
     shows(net, 0, "Switched off", "TURN ON")
     assert not output(net)
@@ -158,10 +175,10 @@ def test_pulses_and_relays(net):
     net.enter(FARM, "0", "1")
     shows(net, FARM, "must be at least 0.1")
     net.enter(FARM, "0.5", "0")
-    scroll(net, 5)
+    find(net, FARM, "Pulse off for")
     net.click(FARM, "Pulse off for")
     net.enter(FARM, "1", "10")
-    scroll(net, -9)
+    scroll(net, FARM, -50)
     net.click(FARM, "TURN ON")
     log = net.home(FARM) / "test/relay.log"
     def changes(): return [line.split() for line in log.read_text().splitlines()] if log.exists() else []
@@ -177,17 +194,12 @@ def test_pulses_and_relays(net):
     net.lua(FARM, "testPlug('redstone_relay_3')")
     shows(net, FARM, "ERROR", "relay 3 is missing")
     net.wait("alert", lambda: "ALERT Mobs (#1): relay 3 is missing" in net.log())
-    net.click(0, " FARMS ")
+    net.click(0, "FARMS")
     shows(net, 0, "ERROR")
     net.lua(FARM, "testPlug('redstone_relay_3', 'redstone_relay')")
     net.wait("recovery", lambda: "Mobs (#1) works again" in net.log())
     shows(net, FARM, "RUNNING")
     assert net.log().count("is missing") == 1, net.log()
-
-
-def scroll(net, steps):
-    net.lua(FARM, f"os.queueEvent('mouse_scroll', {steps}, 5, 8)")
-    time.sleep(0.3)
 
 
 @farms
@@ -201,12 +213,11 @@ def test_monitor(net):
     choose(net, FARM, "Output", "left")
     net.wait("new state", lambda: "OFF" in monitor() and "SETUP" not in monitor())
     open_farm(net)
-    net.lua(0, "os.queueEvent('mouse_scroll', 5, 5, 8)")
     choose(net, 0, "Monitor", "monitor 5")
     net.wait("other monitor", lambda: "Switched off" in re.sub(r"\s+", " ", monitor("monitor_5")) and "Mobs" not in monitor())
     net.lua(FARM, "testPlug('monitor_5')")
     time.sleep(1)
-    shows(net, FARM, "(missing)")
+    find(net, FARM, "(missing)")
 
 
 @farms
@@ -242,6 +253,6 @@ def test_client_becomes_a_farm(net):
     try: net.lua(CLIENT, install, 1)
     except AssertionError: pass  # it restarts instead of answering
     net.wait("restart as a farm", lambda: net.boots(CLIENT) > boots and 'program = "farm"' in program())
-    net.click(0, " FARMS ")
+    net.click(0, "FARMS")
     shows(net, 0, "Sugar", "SETUP")
     assert not net.code(CLIENT), "it must stay paired"

@@ -448,7 +448,7 @@ return function(ctx, device)
   }
 
   ui.setup()
-  log("info", "Server started. Type 'help' to see all commands")
+  log("info", "Server started. Type 'help' for all commands")
   modems = listen()
   parallel.waitForAny(network, maintain, work, wake, function() Console.run(console) end)
 end

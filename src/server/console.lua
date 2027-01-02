@@ -6,7 +6,7 @@ local overview = require("server.overview")
 local ui = require("lib.ui")
 local M = {}
 
-local LOG_ROWS = 5 -- at least, it also uses what the list leaves free
+local LOG_ROWS = 4 -- at least, it also uses what the list leaves free
 -- Devices that need attention come first.
 local RANK = { failed = 1, missing = 2, ["approve?"] = 3, unpaired = 4, error = 5, testing = 6, outdated = 7, offline = 8, ok = 9 }
 
@@ -38,12 +38,14 @@ function M.run(server)
     for _, id in ipairs(ids) do
       rows[#rows + 1] = {
         action = entries[id] ~= strangers[id] and function() viewer:open(id) end or nil,
-        draw = function(x, y, width)
+        draw = function(x, y, width, background)
           local entry = entries[id]
           local status, color = describe(id)
-          ui.text(x, y, (" %-4d %s"):format(id, entry.label or entry.program or "?"), nil, nil, width - 18)
-          ui.text(x + width - 18, y, (entry.version or "?"):sub(1, 7), ui.color.dim, nil, 9)
-          ui.text(x + width - 9, y, status, ui.color[color], nil, 9)
+          ui.text(x, y, ui.DOT, ui.color[color], background, 2)
+          ui.text(x + 2, y, entry.label or entry.program or "?", nil, background, width - 25)
+          ui.text(x + width - 23, y, "#" .. id, ui.color.dim, background, 6)
+          ui.text(x + width - 17, y, (entry.version or "?"):sub(1, 7), ui.color.dim, background, 9)
+          ui.text(x + width - 8, y, status, ui.color[color], background, 8)
         end,
       }
     end
@@ -56,61 +58,76 @@ function M.run(server)
     for _, farm in ipairs(farms) do
       rows[#rows + 1] = {
         action = function() viewer:open(farm.id) end,
-        draw = function(x, y, width)
-          local name = math.floor(width * 0.4)
-          ui.text(x, y, " " .. farm.name, nil, nil, name)
-          ui.text(x + name, y, " " .. farm.text, ui.color[farm.color], nil, 9)
-          ui.text(x + name + 9, y, " " .. farm.reason, ui.color.dim, nil, width - name - 9)
+        draw = function(x, y, width, background)
+          local name = math.floor(width * 0.36)
+          ui.text(x, y, ui.DOT, ui.color[farm.color], background, 2)
+          ui.text(x + 2, y, farm.name, nil, background, name - 2)
+          ui.text(x + name, y, farm.text, ui.color[farm.color], background, 9)
+          ui.text(x + name + 9, y, farm.reason, ui.color.dim, background, width - name - 9)
         end,
       }
     end
     if #rows == 0 then
-      rows[1] = { draw = function(x, y, width)
-        ui.text(x, y, " No farms yet. Run the installer and choose 'farm'", ui.color.dim, nil, width)
-      end }
+      rows[1] = ui.line("No farms yet. Run the installer and choose 'farm'")
     end
     return rows, problems
   end
 
   local function drawLists(width, height, status)
     local state = rollout.state
-    ui.header(status.name or "BASEOS SERVER", "port " .. status.port .. "  " .. status.version:sub(1, 7) .. (status.trial and " testing" or ""))
-    local activity = status.busy or (state.phase ~= "idle" and "Rollout: " .. state.phase) or "All systems ready"
-    local problem = status.modems == 0
-    if problem then activity = "No modem attached" end
-    if state.problem and not status.busy and state.phase == "idle" and not problem then
-      activity, problem = state.problem, true
+    local general = overview.status(rollout)
+    local activity, color = general.text, general.color
+    local problem = status.modems == 0 and "No modem attached"
+      or not status.busy and state.phase == "idle" and state.problem
+    if problem then activity, color = problem, "bad"
+    elseif status.busy or state.phase ~= "idle" then activity, color = status.busy or "Rollout: " .. state.phase, "accent" end
+    local name, notices = status.name or "BaseOS server", {}
+    -- Long messages do not fit next to the name.
+    local separate = problem or #name + #activity + 8 > width
+    if separate then ui.notice(notices, { { activity, color } }, width) end
+    ui.header(name, { right = not separate and activity or "", color = color, dot = true })
+    local y = ui.rows(1, ui.HEADER + 1, width, notices, 5)
+    if not separate then
+      ui.text(1, y, "", nil, nil, width)
+      y = y + 1
     end
-    ui.text(1, 2, " " .. activity, problem and ui.color.bad or ui.color.accent, nil, width)
 
     local strangers, unpaired, total = server.strangers(), 0, 0
     for _ in pairs(strangers) do unpaired = unpaired + 1 end
     for _ in pairs(rollout.devices) do total = total + 1 end
     local farms, farmProblems = farmRows()
-    ui.text(1, 3, "", nil, nil, width)
-    local x = 1
+    ui.text(1, y, "", nil, nil, width)
+    local x = 2
     for _, name in ipairs({ "devices", "farms" }) do
-      local active = name == tab
-      local color = active and ui.color.background or name == "farms" and farmProblems and ui.color.bad or ui.color.accent
-      ui.button(areas, x, 3, " " .. name:upper() .. " ", function() tab = name end, color, active and ui.color.accent)
+      local style = name == tab and "accent" or name == "farms" and farmProblems and "bad" or nil
+      ui.button(areas, x, y, name:upper(), function() tab = name end, style)
+      if not separate then ui.pillTop(x, y, #name, ui.color[style or "raised"]) end
       x = x + #name + 3
     end
-    ui.text(x, 3, ("%d online, %d total"):format(rollout:onlineCount(), total)
-      .. (unpaired > 0 and (", %d to pair"):format(unpaired) or ""), ui.color.dim, nil, width - x + 1)
-    local rows = tab == "farms" and farms or deviceRows(strangers)
-    local free = height - 4
-    local listRows = math.max(1, math.min(#rows + 1, free - LOG_ROWS))
-    local logRows = free - listRows
-    ui.list(areas, 1, 4, width, listRows, rows, views[tab])
+    local counts = ("%d online, %d total"):format(rollout:onlineCount(), total)
+      .. (unpaired > 0 and (", %d to pair"):format(unpaired) or "")
+    ui.text(math.max(x, width - 1 - #counts), y, counts, ui.color.dim, nil, width - x)
+    y = y + 1
 
+    local rows = {}
+    ui.card(rows, tab == "farms" and farms or deviceRows(strangers))
+    local free = height - y
+    local listRows = math.max(1, math.min(#rows, free - LOG_ROWS))
+    ui.list(areas, 1, y, width, listRows, rows, views[tab])
+    y = y + listRows
+
+    local logRows = free - listRows
     local log, lines = {}, server.lines
     for index = math.max(1, #lines - logRows + 1), #lines do
-      local color = lines[index].level == "alert" and ui.color.bad or ui.color.dim
-      for _, part in ipairs(strings.wrap(lines[index].text, width - 2)) do log[#log + 1] = { text = part, color = color } end
+      local alert = lines[index].level == "alert"
+      for part, text in ipairs(strings.wrap(lines[index].text, width - 5)) do
+        log[#log + 1] = { text = text, alert = alert, first = part == 1 }
+      end
     end
     for row = 1, logRows do
-      local line = log[#log - logRows + row]
-      ui.text(1, height - 1 - logRows + row, line and " " .. line.text or "", line and line.color, nil, width)
+      local line = log[#log - logRows + row] or { text = "" }
+      ui.text(1, y + row - 1, line.first and "  " .. ui.DOT or "", line.alert and ui.color.bad or ui.color.raised, nil, 4)
+      ui.text(5, y + row - 1, line.text, line.alert and ui.color.bad or ui.color.dim, nil, width - 4)
     end
   end
 
@@ -118,12 +135,16 @@ function M.run(server)
 
   local function draw()
     local width, height = term.getSize()
+    local visible, status = input:sub(-(width - 4)), server.status()
+    local version = ("port %d  %s%s "):format(status.port, status.version:sub(1, 7), status.trial and " testing" or "")
     term.setCursorBlink(false)
     areas = {}
     if viewer:id() and not rollout.devices[viewer:id()] then viewer:close() end -- it was removed
-    if viewer:id() then viewer:draw(height - 1) else drawLists(width, height, server.status()) end
-    local visible = input:sub(-(width - 4))
-    ui.text(1, height, " > " .. visible, ui.color.text, ui.color.panel, width)
+    if viewer:id() then viewer:draw(height - 1) else drawLists(width, height, status) end
+    ui.text(1, height, " > ", ui.color.accent, ui.color.panel)
+    ui.text(4, height, input == "" and "Type a command" or visible,
+      input == "" and ui.color.dim or ui.color.text, ui.color.panel, width - 3)
+    if #visible + 5 + #version < width then ui.text(width - #version + 1, height, version, ui.color.dim, ui.color.panel) end
     if viewer:isTyping() then return viewer:showCursor() end
     term.setCursorPos(4 + #visible, height)
     term.setCursorBlink(true)

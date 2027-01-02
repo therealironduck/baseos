@@ -6,6 +6,7 @@ local ui = require("lib.ui")
 local Viewer = require("lib.viewer")
 
 local POLL_SECS = 4
+local GONE = "The server does not answer. Farms cannot be controlled without it"
 
 return function(ctx, device)
   local app
@@ -21,7 +22,7 @@ return function(ctx, device)
       return "#" .. id
     end,
     silent = function(id)
-      if not base then return "The server does not answer. Farms cannot be controlled without it" end
+      if not base then return GONE end
       for _, farm in ipairs(base.farms) do
         if farm.id == id and farm.rank == 3 then return "Does not answer. It may need an update" end
       end
@@ -68,71 +69,46 @@ return function(ctx, device)
 
   -- Screens -----------------------------------------------------------------
 
-  local function row(text, right, color, action)
-    return { action = action, draw = function(x, y, width)
-      ui.text(x, y, "", nil, nil, width)
-      ui.text(x, y, " " .. text, nil, nil, width - #right - 2)
-      ui.text(x + width - #right - 1, y, right .. " ", color)
-    end }
-  end
-
   local function title(text)
-    ui.header("        " .. text)
-    ui.button(areas, 1, 1, " < BACK ", function() go("home") end, ui.color.background, ui.color.accent)
+    ui.header(text, { back = function() go("home") end, areas = areas })
   end
 
-  -- Returns the first free line.
-  local function drawNotes(y, width)
-    for _, note in ipairs(app:notes()) do
-      y = y + ui.paragraph(2, y, note[1], ui.color[note[2]], width - 2)
-    end
-    return y
+  -- A large button that leads to another screen.
+  local function tile(rows, text, right, hint, action)
+    ui.card(rows, { ui.line(text, right .. " >", "accent", "accent"), ui.line(hint) }, nil, action)
   end
 
-  local function drawHome(width, height)
-    ui.header(app.label, base and "ONLINE" or "OFFLINE", base and ui.color.good or ui.color.warn)
-    local y = 3
-    if base then
-      ui.text(2, y, base.status.text, ui.color[base.status.color], nil, width - 2)
-      y = y + 1
-    end
-    if app.link.code or app.link.activity or ctx.failed or not base then
-      local before = y
-      y = drawNotes(y, width)
-      -- The normal report may not have noticed yet that the server is gone.
-      if y == before and not base then
-        y = y + ui.paragraph(2, y, problem and "Server: " .. problem or "Connecting to the server...", ui.color.warn, width - 2)
-      end
-    end
-    local function entry(text, right, action)
-      y = y + 1
-      ui.text(1, y, " " .. text, ui.color.accent, ui.color.panel, width)
-      ui.text(width - #right, y, right, ui.color.text, ui.color.panel)
-      ui.area(areas, 1, y, width, 1, action)
-      y = y + 1
-    end
-    if y + 4 <= height then
-      entry("FARMS", base and tostring(#base.farms) or "", function() go("farms") end)
-      entry("THIS COMPUTER", "", function() go("self") end)
-    end
-  end
-
-  local function drawFarms(width, height)
-    title("FARMS")
-    if not base then
-      ui.paragraph(2, 3, "The server does not answer. Farms cannot be controlled without it", ui.color.warn, width - 2)
-      return
-    end
+  local function homeRows(width)
     local rows = {}
-    for _, farm in ipairs(base.farms) do
-      local function open() viewer:open(farm.id) end
-      rows[#rows + 1] = row(farm.name, farm.text, ui.color[farm.color], open)
-      if farm.rank < 3 then
-        rows[#rows + 1] = { action = open, draw = function(x, y, inner) ui.text(x, y, "  " .. farm.reason, ui.color.dim, nil, inner) end }
-      end
+    if base then ui.notice(rows, { { ui.DOT .. " " .. base.status.text, base.status.color } }, width) end
+    local notes = (app.link.code or app.link.activity or ctx.failed or not base) and app:notes() or {}
+    -- The normal report may not have noticed yet that the server is gone.
+    if #notes == 0 and not base then
+      notes = { { problem and "Server: " .. problem or "Connecting to the server...", "warn" } }
     end
-    if #rows == 0 then return ui.paragraph(2, 3, "No farms yet. Run the installer and choose 'farm'", ui.color.dim, width - 2) end
-    ui.list(areas, 1, 3, width, height - 2, rows, scroll)
+    ui.notice(rows, notes, width)
+    local running = 0
+    for _, farm in ipairs(base and base.farms or {}) do if farm.color == "good" then running = running + 1 end end
+    tile(rows, "FARMS", base and tostring(#base.farms) or "", base and running .. " running" or "Not reachable",
+      function() go("farms") end)
+    tile(rows, "THIS COMPUTER", "", "Name and updates", function() go("self") end)
+    return rows
+  end
+
+  local function farmRows(width)
+    local rows = {}
+    if not base then ui.notice(rows, { { GONE, "warn" } }, width) return rows end
+    for _, farm in ipairs(base.farms) do
+      local content = { { draw = function(x, y, inner, background)
+        ui.text(x, y, ui.DOT, ui.color[farm.color], background, 2)
+        ui.text(x + 2, y, farm.name, nil, background, inner - #farm.text - 3)
+        ui.text(x + inner - #farm.text, y, farm.text, ui.color[farm.color], background)
+      end } }
+      if farm.rank < 3 then content[2] = ui.line("  " .. farm.reason) end
+      ui.card(rows, content, nil, function() viewer:open(farm.id) end)
+    end
+    if #rows == 0 then ui.notice(rows, { { "No farms yet. Run the installer and choose 'farm'", "dim" } }, width) end
+    return rows
   end
 
   local function draw()
@@ -145,12 +121,19 @@ return function(ctx, device)
       if viewer:isTyping() then viewer:showCursor() end
       return
     end
-    for y = 2, height do ui.text(1, y, "", nil, nil, width) end
-    if view == "farms" then return drawFarms(width, height) end
-    if view == "home" then return drawHome(width, height) end
-    title("THIS COMPUTER")
-    app.panel:draw(app:describe(), 1, 3, width, height - 2)
-    app.panel:showCursor()
+    local top, rows = ui.HEADER + 1, nil
+    if view == "self" then
+      title("THIS COMPUTER")
+      app.panel:draw(app:describe(), 1, top, width, height - top + 1)
+      return app.panel:showCursor()
+    elseif view == "farms" then
+      title("FARMS")
+      rows = farmRows(width)
+    else
+      ui.header(app.label, { right = base and "ONLINE" or "OFFLINE", color = base and "good" or "warn", dot = true })
+      rows = homeRows(width)
+    end
+    ui.list(areas, 1, top, width, height - top + 1, rows, scroll)
   end
 
   local function handle(event, a, b, c)
@@ -158,7 +141,7 @@ return function(ctx, device)
     if viewer:id() then return viewer:event(event, a, b, c) end
     if event == "mouse_click" and ui.click(areas, b, c) then return true end
     if view == "self" then return app.panel:event(event, a, b, c) end
-    if view == "farms" and event == "mouse_scroll" then
+    if event == "mouse_scroll" then
       scroll.scroll = scroll.scroll + a
       return true
     end

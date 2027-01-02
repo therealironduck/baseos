@@ -280,7 +280,9 @@ class Network:
         found = re.search(rf"pair {id} (\S+)", self.screen(id))
         return found and found[1]
 
-    def paired(self, id): return re.search(rf"^ {id} .* (ok|error) *$", self.screen(0), re.M)
+    def paired(self, id):
+        # Older releases, which some tests start with, show the ID at the start of the line.
+        return re.search(rf"(^ | #){id} .* (ok|error)\b", self.screen(0), re.M)
 
     def pair(self, ids=None):
         for id in ids or self.ids[1:]:
