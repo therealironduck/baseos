@@ -67,13 +67,14 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 ### Players and access
 - Two admins with full rights, the user included. They may remove each other; do whatever is simplest. Other players get reusable roles, per person and room, optionally with an expiry.
 - Rooms can be locked and unlocked by player. Players around the base are monitored. Not every room has a door.
-- Doors open automatically for allowed players and stay closed on failure. Players build a button or pressure plate on the inside. There is a lock-all and an unlock-all action.
+- Doors open automatically for allowed players and stay closed on failure. Players build a button or pressure plate on the inside. Lock-all keeps every door closed for everybody, admins included, until it is ended. Unlock-all only ends it, so the normal rights apply again.
+- BaseOS shows where known players are and when they were last seen, without a history of visits.
 - Guests don't need a pocket computer.
-- Unknown players are logged, raise an alert and can trigger events.
+- Every visit of an unknown player is logged. They raise an alert and can trigger events.
 - Some functions are public, e.g. a feeding station or public monitors.
 - Each pocket computer is linked to one player. Dangerous actions also need a PIN.
 - Later, admins can also pair new devices from their pocket computer, not only on the server.
-- Client computers are locked. To use one, a player picks their name from a list and approves the request on their pocket computer. A computer can also be unlocked remotely.
+- Client computers are locked. To use one, a player picks their name from a list and approves the request on their pocket computer. A computer can also be unlocked remotely. Without the server it stays locked.
 - Locked computers still show live status; only controls and settings are locked. They relock after 5 minutes of inactivity or immediately from the pocket computer. Later: an action that locks all computers.
 - Lost pocket computers can be revoked and replaced. The main terminal in the server room allows this and all other admin work with an admin password. No recovery codes on pocket computers.
 
