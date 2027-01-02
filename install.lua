@@ -1,6 +1,6 @@
 -- BaseOS installer. On a new computer run:
 --   wget run https://raw.githubusercontent.com/therealironduck/baseos/main/install.lua
--- Optional arguments: <server|farm|client|pocket> <name>
+-- Optional arguments: <server|farm|client|pocket> <name> <server to use, or port of a new server>
 local REPO = settings.get("baseos.repo", "therealironduck/baseos")
 local BRANCH = settings.get("baseos.branch", "main")
 local RAW = settings.get("baseos.raw_url", "https://raw.githubusercontent.com")
@@ -27,7 +27,8 @@ local function load_module(name)
   return modules[name]
 end
 
-local program, label = ...
+local program, label, target = ...
+local asking = label == nil
 print("BaseOS installer")
 if not term.isColor() then
   printError("This is not an advanced computer. BaseOS needs one, because everything is controlled by clicking.")
@@ -39,28 +40,89 @@ while not PROGRAMS[program] do
   program = read():lower()
 end
 if not label then
-  write("Name of this computer: ")
+  write(program == "server" and "Name of your base, shown to others: " or "Name of this computer: ")
   label = read()
 end
 if label == "" then label = program .. " " .. os.getComputerID() end
+
+-- Lets the user pick one of several servers. Returns the chosen one.
+local function chooseServer(servers, previous)
+  local wanted = target or (previous and tostring(previous.id))
+  local list, problem
+  print("Looking for BaseOS servers...")
+  for _ = 1, 6 do
+    list, problem = servers.scan(2)
+    if not list then error(problem .. ". Attach an ender modem first", 0) end
+    if #list > 0 and (not wanted or servers.find(list, wanted)) then break end
+  end
+  if #list == 0 then error("no server answers. Start it first, and type 'update' on it if it is an old one", 0) end
+  if target then
+    return servers.find(list, target) or error("there is no server called '" .. target .. "'", 0)
+  end
+  if #list == 1 and (not previous or previous.id == list[1].id) then return list[1] end
+  local default = previous and servers.find(list, tostring(previous.id))
+  if previous and not default then print("This computer's server '" .. previous.name .. "' does not answer.") end
+  for index, info in ipairs(list) do
+    print((" %d  %s (#%d)%s"):format(index, info.name, info.id,
+      info.distance and (", %d blocks"):format(info.distance) or ""))
+  end
+  while true do
+    write(default and "Server (Enter for " .. default.name .. "): " or "Number of your server: ")
+    local answer = read()
+    if answer == "" and default then return default end
+    if list[tonumber(answer)] then return list[tonumber(answer)] end
+  end
+end
+
+-- Returns the port for a new server. Without an answer it keeps the one it had.
+local function choosePort(net, servers, old)
+  print("Looking for other BaseOS servers...")
+  local list = servers.scan(2) or {}
+  for _, info in ipairs(list) do print(("  %s (#%d) uses port %d"):format(info.name, info.id, info.port)) end
+  local default = servers.freePort(list, old or net.DEFAULT_PORT)
+  local function problem(port)
+    if not servers.isPort(port) then return "A port is a number from 1 to 9999, except " .. net.DISCOVERY end
+    local user = servers.userOf(list, port)
+    return user and "Port " .. port .. " is used by " .. user.name
+  end
+  if target then
+    local port = tonumber(target)
+    if problem(port) then error(problem(port), 0) end
+    return port
+  end
+  while asking do
+    write("Port (Enter for " .. default .. "): ")
+    local answer = read()
+    if answer == "" then break end
+    local port = tonumber(answer)
+    if not problem(port) then return port end
+    printError(problem(port))
+  end
+  return default
+end
 
 local ok, err = pcall(function()
   print("Loading installer files...")
   local files = load_module("lib.files")
   local releases = load_module("lib.releases")
-  local manifest, fetch
+  local net, servers = load_module("lib.net"), load_module("lib.servers")
+  local device = files.loadTable(BASE .. "/device.tbl") or {}
+  local manifest, fetch, server, port
 
   -- Clients install from the BaseOS server, so they match everyone else and do not
   -- use up GitHub's request limit.
   if program ~= "server" then
-    local net, link = load_module("lib.net"), load_module("lib.link")
-    print("Looking for the BaseOS server...")
+    local link = load_module("lib.link")
+    server = chooseServer(servers, device.server)
+    net.useServer(server.id, server.port)
+    print("Using the server '" .. server.name .. "' (#" .. server.id .. ")")
     local answer, problem = net.request("manifest", {}, 3, 3)
-    if not answer then error(problem .. ". Attach an ender modem and start the server first", 0) end
+    if not answer then error(problem, 0) end
     manifest = answer
     fetch = function(path, info) return link.fetchFile(manifest.version, path, info) end
   else
     local github = load_module("lib.github")
+    port = choosePort(net, servers, device.program == "server" and device.port or nil)
     print("Looking up the latest version...")
     manifest = github.manifest(github.latest())
     fetch = function(path) return github.file(manifest.version, path) end
@@ -83,8 +145,12 @@ local ok, err = pcall(function()
     fs.move("/startup.lua", backup)
     print("Your old startup.lua is now " .. backup)
   end
-  local device = files.loadTable(BASE .. "/device.tbl") or {}
+  -- The key of another server is of no use anymore.
+  if server and device.server and device.server.id ~= server.id and fs.exists(BASE .. "/data/key.tbl") then
+    fs.delete(BASE .. "/data/key.tbl")
+  end
   device.program, device.label = program, label
+  device.port, device.server = port, server and servers.check(server)
   files.saveTable(BASE .. "/device.tbl", device)
   files.saveTable(BASE .. "/boot.tbl", { active = manifest.version })
   if program == "server" and fs.exists(BASE .. "/data/rollout.tbl") then

@@ -117,6 +117,7 @@ function M:describe()
   local version = self.ctx.version:sub(1, 7) .. (self.ctx.trial and " (testing)" or "")
   description.info[#description.info + 1] = { "Program", self.device.program }
   description.info[#description.info + 1] = { "Version", version }
+  description.info[#description.info + 1] = { "Server", self.device.server and self.device.server.name or "?" }
   description.info[#description.info + 1] = { "ID", "#" .. os.getComputerID() }
   for _, field in ipairs(self.fields) do
     if not field.visible or field.visible(self) then

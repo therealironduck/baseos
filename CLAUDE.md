@@ -28,6 +28,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - Only advanced computers, pocket computers and monitors are supported.
 - No web dashboard, Discord integration or other interface outside the game.
 - The GitHub repository will be public. Never commit secrets, keys or PINs.
+- Several players on the same Minecraft server each run their own BaseOS. They must not disturb each other, without having to agree on anything.
 - Assume ender modems, AE2 and access to all dimensions from the start. About 80-90% of the system is in one dimension.
 
 ## Requirements
@@ -100,8 +101,9 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - `src/lib/net.lua`: all messages, signed with keys from `src/lib/auth.lua`. `src/lib/pairing.lua`: a device's key and code. `src/server/health.lua`: missing devices.
 - `src/lib/link.lua`: device side of reporting and updating. `src/server/rollout.lua`: rollout decisions, without any I/O. `src/server/console.lua`: the server's screen. `src/server/remote.lua`: settings of another device.
 - A release is the `src` folder of one commit. Git's own file hashes verify it, so there is no build step or version file.
-- The messages `hello`, `manifest` and `file` must stay compatible, because old and new releases talk to each other during a rollout.
-- On a device, everything lives in `/baseos`: `releases/<commit>`, `boot.tbl` (boot state), `device.tbl` (program, name), `data/` (survives updates).
+- The messages `hello`, `manifest` and `file` must stay compatible, because old and new releases talk to each other during a rollout. So must `ping`, because it also reaches the servers of other players.
+- `src/lib/servers.lua`: finds servers. Several players run their own one on the same Minecraft server, so never assume that a message on a channel comes from or is meant for this base.
+- On a device, everything lives in `/baseos`: `releases/<commit>`, `boot.tbl` (boot state), `device.tbl` (program, name, the server's port or the device's server), `data/` (survives updates).
 - Only signed messages may change anything, see "How signing works" in PLAN.md. New message types must check the trust that `net` returns.
 - Keys are in `data/keys.tbl` on the server and `data/key.tbl` on a device. Never log or send them.
 - `.github/workflows/tests.yml` runs `tests/run.sh` for every pull request and every push to `main`, with CraftOS-PC from its author's Ubuntu package source.

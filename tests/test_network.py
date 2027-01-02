@@ -29,6 +29,8 @@ def test_switch_from_optional_signatures(net):
     net.type("update")
     net.wait("second update", lambda: net.finished(newer) and net.runs(newer), 45)
     net.wait("devices still paired", lambda: all(net.paired(id) for id in DEVICES))
+    # Devices from before several servers were possible learn which one they belong to.
+    net.wait("known server", lambda: all('name = "Main"' in net.device(id) for id in DEVICES))
 
 
 @network
