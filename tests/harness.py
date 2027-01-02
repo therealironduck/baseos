@@ -114,6 +114,7 @@ class Network:
         values = {
             "baseos.repo": REPO, "baseos.api_url": self.github.url, "baseos.raw_url": self.github.url,
             "baseos.hello_secs": 1, "baseos.online_secs": 8, "baseos.update_secs": 45, "baseos.missing_secs": 600,
+            "baseos.stock_read_secs": 1,
             "baseos.confirm_secs": 10, "baseos.hang_secs": 8, "baseos.stable_secs": 10,
             "baseos.retry_secs": 0.5, **(settings or {}),
         }
@@ -246,7 +247,7 @@ class Network:
         found = re.search(rf"pair {id} (\S+)", self.screen(id))
         return found and found[1]
 
-    def paired(self, id): return re.search(rf"^ {id} .* ok *$", self.screen(0), re.M)
+    def paired(self, id): return re.search(rf"^ {id} .* (ok|error) *$", self.screen(0), re.M)
 
     def pair(self, ids=None):
         for id in ids or self.ids[1:]:

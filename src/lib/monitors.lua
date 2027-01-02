@@ -39,7 +39,8 @@ local function fit(monitor, name, status)
   for scale = 5, 0.5, -0.5 do
     monitor.setTextScale(scale)
     local width, height = monitor.getSize()
-    if width >= needed + 2 and height >= 2 + #wrap(status.reason or "", width - 2) then return end
+    local rows = 2 + #wrap(status.reason or "", width - 2) + (status.rate and 1 or 0)
+    if width >= math.max(needed, #(status.rate or "")) + 2 and height >= rows then return end
   end
 end
 
@@ -49,8 +50,13 @@ local function draw(name, status)
   term.clear()
   ui.text(1, 1, " " .. name, ui.color.accent, ui.color.panel, width)
   ui.text(2, 2, status.text, ui.color[status.color], nil, width - 1)
+  local y = 3
+  if status.rate then
+    ui.text(2, y, status.rate, nil, nil, width - 1)
+    y = y + 1
+  end
   for index, part in ipairs(wrap(status.reason or "", math.max(1, width - 2))) do
-    if index + 2 <= height then ui.text(2, index + 2, part, ui.color.dim, nil, width - 1) end
+    if y + index - 1 <= height then ui.text(2, y + index - 1, part, ui.color.dim, nil, width - 1) end
   end
 end
 
@@ -71,7 +77,7 @@ function M.show(choice, name, status)
   for side in pairs(wanted) do
     local monitor = peripheral.wrap(side)
     -- Changing the text size reports a new size as well, so compare instead of reacting to it.
-    local content = table.concat({ name, status.text, status.color, status.reason or "" }, "\n")
+    local content = table.concat({ name, status.text, status.color, status.reason or "", status.rate or "" }, "\n")
     local function size() return ("%dx%d"):format(monitor.getSize()) end
     if not shown[side] or shown[side].content ~= content or shown[side].size ~= size() then
       local previous = term.redirect(monitor)

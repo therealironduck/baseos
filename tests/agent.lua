@@ -70,6 +70,39 @@ local function create(name, kind, baseWidth, baseHeight)
       os.queueEvent("monitor_resize", name)
     end
   end
+  if kind == "me_bridge" then
+    -- /test/stock holds { offline, items = { [id] = { name, count, ... } } }, one count per variant.
+    local function stock()
+      local file = fs.open("/test/stock", "r")
+      local saved = file and textutils.unserialize(file.readAll()) or { items = {} }
+      if file then file.close() end
+      return saved
+    end
+    function methods.isOnline() sleep(0.05) return not stock().offline end
+    function methods.getItems(filter)
+      sleep(0.05) -- the real one answers in the next tick
+      local found = {}
+      if filter.name and not stock().items[filter.name] then
+        if filter.name:find("^minecraft:") then return found end
+        return nil, "ITEM_NOT_FOUND"
+      end
+      for id, item in pairs(stock().items) do
+        if not filter.name or filter.name == id then
+          for index = 2, #item do
+            found[#found + 1] = { name = id, displayName = "[" .. item[1] .. "]", count = item[index], tags = {} }
+          end
+        end
+      end
+      return found
+    end
+  elseif kind == "inventory" then
+    function methods.list()
+      local file = fs.open("/test/chest", "r")
+      local count = file and tonumber(file.readAll()) or 0
+      if file then file.close() end
+      return { [3] = { name = "minecraft:bone", count = count } }
+    end
+  end
   fakes[name] = { kind = kind, methods = methods }
 end
 

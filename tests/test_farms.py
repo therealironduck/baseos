@@ -7,9 +7,9 @@ from test_updates import MAIN, note
 FARM, CLIENT = 1, 2
 
 
-def farms(test, devices=None):
+def farms(test, devices=None, settings=None):
     def run():
-        net = Network(devices or {FARM: "farm Mobs", CLIENT: "client Doors"})
+        net = Network(devices or {FARM: "farm Mobs", CLIENT: "client Doors"}, settings)
         try: test(net)
         finally: net.close()
     run.__name__, run.__module__ = test.__name__, test.__module__
@@ -91,6 +91,7 @@ def test_farm_controlled_from_the_server(net):
     net.enter(0, " ", "Wither farm")
     shows(net, 0, "Name must not be empty")
     net.click(0, "CANCEL")
+    net.lua(0, "os.queueEvent('mouse_scroll', 20, 5, 8)")
     choose(net, 0, "Updates", "ask first")
     net.wait("update setting", lambda: 'updates = "manual"' in devices(net))
     net.click(0, "< BACK")

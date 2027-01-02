@@ -1,6 +1,6 @@
 -- BaseOS installer. On a new computer run:
 --   wget run https://raw.githubusercontent.com/therealironduck/baseos/main/install.lua
--- Optional arguments: <server|farm|client|pocket> <name> <server to use, or port of a new server>
+-- Optional arguments: <server|farm|storage|client|pocket> <name> <server to use, or port of a new server>
 local REPO = settings.get("baseos.repo", "therealironduck/baseos")
 local BRANCH = settings.get("baseos.branch", "main")
 local RAW = settings.get("baseos.raw_url", "https://raw.githubusercontent.com")
@@ -33,10 +33,10 @@ print("BaseOS installer")
 if not term.isColor() then
   printError("This is not an advanced computer. BaseOS needs one, because everything is controlled by clicking.")
 end
-local PROGRAMS = { server = true, farm = true, client = true, pocket = true }
+local PROGRAMS = { server = true, farm = true, storage = true, client = true, pocket = true }
 if pocket and not program then program = "pocket" end
 while not PROGRAMS[program] do
-  write("Type (server/farm/client/pocket): ")
+  write("Type (server/farm/storage/client/pocket): ")
   program = read():lower()
 end
 if not label then
@@ -145,9 +145,11 @@ local ok, err = pcall(function()
     fs.move("/startup.lua", backup)
     print("Your old startup.lua is now " .. backup)
   end
-  -- The key of another server is of no use anymore.
-  if server and device.server and device.server.id ~= server.id and fs.exists(BASE .. "/data/key.tbl") then
-    fs.delete(BASE .. "/data/key.tbl")
+  -- Keys from another server are of no use anymore.
+  if server and device.server and device.server.id ~= server.id then
+    for _, name in ipairs({ "key.tbl", "stock.tbl" }) do
+      if fs.exists(BASE .. "/data/" .. name) then fs.delete(BASE .. "/data/" .. name) end
+    end
   end
   device.program, device.label = program, label
   device.port, device.server = port, server and servers.check(server)

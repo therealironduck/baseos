@@ -96,8 +96,9 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 
 - `install.lua`: installer, run with `wget`. It loads some modules from `src/lib` directly from GitHub.
 - `src/boot.lua`: boot loader, installed as `/startup.lua`. **Updates never replace it**, so a change reaches existing computers only by reinstalling. Change it only when unavoidable.
-- `src/main.lua` starts `src/programs/<program>.lua` (`server`, `farm`, `client`, `pocket`). New farm programs go there.
+- `src/main.lua` starts `src/programs/<program>.lua` (`server`, `farm`, `storage`, `client`, `pocket`). New farm programs go there.
 - `src/lib/app.lua`: base of every device program, its settings are data. `src/lib/farm.lua`: base of farms. `src/lib/panel.lua`: shows and changes settings, on the device and on the server.
+- `src/programs/storage.lua` reads the AE2 stock and sends it straight to the farms, `src/lib/stock.lua` is the farm's side. They share a key from `src/server/stock.lua`, kept by `src/lib/group.lua`. None of this may need the server to be up. `src/lib/rules.lua`: when a farm is wanted. `src/lib/throughput.lua`: what it produces.
 - `src/lib/net.lua`: all messages, signed with keys from `src/lib/auth.lua`. `src/lib/pairing.lua`: a device's key and code. `src/server/health.lua`: missing devices.
 - `src/lib/link.lua`: device side of reporting and updating. `src/server/rollout.lua`: rollout decisions, without any I/O. `src/server/console.lua`: the server's screen. `src/server/remote.lua`: settings of another device.
 - A release is the `src` folder of one commit. Git's own file hashes verify it, so there is no build step or version file.
@@ -105,7 +106,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - `src/lib/servers.lua`: finds servers. Several players run their own one on the same Minecraft server, so never assume that a message on a channel comes from or is meant for this base.
 - On a device, everything lives in `/baseos`: `releases/<commit>`, `boot.tbl` (boot state), `device.tbl` (program, name, the server's port or the device's server), `data/` (survives updates).
 - Only signed messages may change anything, see "How signing works" in PLAN.md. New message types must check the trust that `net` returns.
-- Keys are in `data/keys.tbl` on the server and `data/key.tbl` on a device. Never log or send them.
+- Keys are in `data/keys.tbl` on the server and `data/key.tbl` on a device, the shared stock key in `data/stock.tbl` on both. Never log them, and never send them unencrypted.
 - `.github/workflows/tests.yml` runs `tests/run.sh` for every pull request and every push to `main`, with CraftOS-PC from its author's Ubuntu package source.
 - Run `tests/run.sh` after every change. The emulator implements CC 1.112, ATM10 ships a newer version. Emulator crashes are retried and reported; failed checks never are.
 

@@ -240,6 +240,63 @@ clock = 8000 remote:tick()
 assert(remote:state() == "silent" and remote:set("a", 1), "nothing may be sent to a device that is gone")
 assert(table.concat(sent, " ") == "5watch 5set 5set 5watch 5watch", table.concat(sent, " "))
 
+-- Stock rules.
+local rules, Throughput = env.require("lib.rules"), env.require("lib.throughput")
+local amounts, low = { a = 50, b = 500 }, {}
+local list = { { type = "stock", item = "a", name = "A", start = 100, stop = 200 }, { type = "stock", item = "b", name = "B", start = 100, stop = 200 } }
+local function evaluate(unknown, all)
+  return rules.evaluate(list, { all = all, unknown = unknown or "stop", low = low, read = function(item)
+    if type(amounts[item]) == "number" then return amounts[item] end
+    return nil, "unknown", amounts[item] == "early"
+  end })
+end
+assert(rules.evaluate({}, {}) == true, "without a rule, a farm is always wanted")
+assert(evaluate() == true and evaluate("stop", true) == false)
+amounts.a = 199 assert(evaluate() == true)
+amounts.a = 200 assert(evaluate() == false)
+amounts.a = 100 assert(evaluate() == false, "exactly the lower amount is enough")
+amounts.a, amounts.b = 99, 99 assert(evaluate("stop", true) == true)
+amounts.b = nil
+local wanted, reason, alert = evaluate()
+assert(wanted == false and reason == "unknown" and alert == "unknown", "any unknown amount stops the farm")
+assert(evaluate("keep") == true and evaluate("run") == true)
+amounts.b = "early"
+wanted, reason, alert = evaluate()
+assert(wanted == true and alert == nil, "right after a start, the farm continues as before")
+list[2] = { type = "moonlight" }
+wanted, reason, alert = evaluate()
+assert(wanted == false and alert, "a rule from a later version counts as unknown")
+assert(rules.guessName("minecraft:iron_ingot") == "Iron Ingot" and rules.guessName("a:b/big_gear") == "Big Gear")
+assert(fields.isItem("minecraft:iron_ingot") and not fields.isItem("iron") and not fields.isItem("a:b c"))
+assert(fields.amount(950) == "950" and fields.amount(12500) == "12500" and fields.amount(1300000) == "1.3M")
+assert(not fields.check({ kind = "number", whole = true }, 1.5) and fields.check({ kind = "search" }, { search = " iron " }).search == "iron")
+assert(not fields.check({ kind = "search" }, "iron") and not fields.check({ kind = "search" }, { search = {} }))
+
+local rate = Throughput.new(0)
+rate:add(1000, 50)
+assert(rate:perHour(1000) == 3000, "the first minute counts as a whole one")
+assert(rate:perHour(300000) == 600 and rate:perHour(700000) == 0)
+
+-- The key that farms and the storage computer share.
+local deviceKey, secret = auth.newKey(), auth.newKey()
+local wrapped = auth.wrap(deviceKey, 5, secret)
+assert(#secret == 64 and wrapped ~= secret and auth.wrap(deviceKey, 5, wrapped) == secret)
+assert(auth.wrap(deviceKey, 6, secret) ~= wrapped and auth.wrap(auth.newKey(), 5, wrapped) ~= secret)
+-- The tests above sent messages from the future.
+os.epoch = function() return realEpoch("utc") + 120000 end
+net.setGroupKey(secret)
+local function grouped() return net.seal({ t = "stock", body = {} }, "stock", net.GROUP) end
+local first, second = grouped(), grouped()
+assert(net.fromGroup(first, "stock") and not net.fromGroup(first, "stock"), "a repeated message was accepted")
+assert(not net.fromGroup(second, 7) and net.fromGroup(second, "stock"), "a message for somebody else was accepted")
+first = grouped() first.body.x = 1
+assert(not net.fromGroup(first, "stock"))
+first = grouped() first.from = 99
+assert(not net.fromGroup(first, "stock"), "the sender must be part of the signature")
+net.setGroupKey(nil)
+assert(not net.fromGroup(grouped(), "stock"))
+os.epoch = realEpoch
+
 local out = {}
 local mac = sha256.hmac("secret")
 for _, size in ipairs({ 0, 1, 55, 56, 63, 64, 65, 119, 120, 1000, 20000 }) do

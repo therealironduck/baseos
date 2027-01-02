@@ -14,6 +14,7 @@ local PROTOCOL = "baseos"
 local MAX_AGE = 60 * 1000
 M.DISCOVERY = 4209 -- all servers answer a `ping` here, see lib/servers.lua
 M.DEFAULT_PORT = 4210
+M.GROUP = "group"
 M.port = M.DEFAULT_PORT -- the server's channel
 local serverId -- the server this device belongs to, once it is known
 local counter, lastSent = 0, 0
@@ -27,6 +28,10 @@ function M.setKey(name, key)
   -- Messages from before the start may be repetitions of ones handled back then.
   peers[name] = key and { sign = auth.signer(key), last = started } or nil
 end
+
+-- The key shared by the storage computer and all farms, see lib/group.lua.
+local group
+function M.setGroupKey(key) group = key and { sign = auth.signer(key), last = {} } or nil end
 
 function M.hasKey(name) return peers[name] ~= nil end
 
@@ -49,11 +54,12 @@ end
 -- Adds the sender and, if there is a key for `peer`, the signature.
 function M.seal(message, to, peer)
   message.p, message.from = PROTOCOL, os.getComputerID()
-  if peers[peer] then
+  local sign = peer == M.GROUP and group and group.sign or peers[peer] and peers[peer].sign
+  if sign then
     -- Never the same time twice, so the receiver can recognize repeated messages.
     lastSent = math.max(os.epoch("utc"), lastSent + 1)
     message.to, message.time = to, lastSent
-    message.mac = peers[peer].sign(message)
+    message.mac = sign(message)
   end
   return message
 end
@@ -76,25 +82,48 @@ function M.toDevice(id, message, unsigned)
   transmit(M.channel(id), M.seal(message, id, not unsigned and id or nil))
 end
 
+-- Sends a message to devices that share the group key, without the server. `to` is the ID
+-- of a device, or a word that all receivers know.
+function M.toGroup(channel, to, message)
+  if group then transmit(channel, M.seal(message, to, M.GROUP)) end
+end
+
+local function isMessage(message)
+  return type(message) == "table" and message.p == PROTOCOL
+    and type(message.from) == "number" and type(message.t) == "string"
+end
+
+-- Returns "signed", "bad", or nil if the message is repeated or outdated.
+local function verify(message, to, peer)
+  local ok, mac = pcall(peer.sign, message)
+  if not ok or mac ~= message.mac or message.to ~= to or type(message.time) ~= "number" then return "bad" end
+  local now = os.epoch("utc")
+  if peer.last > now + MAX_AGE then peer.last = 0 end -- the clock was set back
+  if message.time <= peer.last or math.abs(now - message.time) > MAX_AGE then return nil end
+  peer.last = message.time
+  return "signed"
+end
+
+-- Returns a message from another device of the group, or nil if it is not genuine.
+function M.fromGroup(raw, to)
+  if not group or not isMessage(raw) or raw.mac == nil then return nil end
+  local peer = { sign = group.sign, last = group.last[raw.from] or started }
+  if verify(raw, to, peer) ~= "signed" then return nil end
+  group.last[raw.from] = peer.last
+  return raw
+end
+
 -- Checks a received message. Returns it together with how far it can be trusted:
 --   "signed"  it is genuine, new and meant for this computer
 --   "none"    it has no signature, or there is no key to check it with
 --   "bad"     the signature is wrong
 -- Repeated and outdated messages return nil, like everything that is not from BaseOS.
 function M.decode(message, to, name)
-  if type(message) ~= "table" or message.p ~= PROTOCOL
-    or type(message.from) ~= "number" or type(message.t) ~= "string" then return nil end
+  if not isMessage(message) then return nil end
   local peer = peers[name]
   if message.mac == nil or not peer then return message, "none" end
-  local ok, mac = pcall(peer.sign, message)
-  if not ok or mac ~= message.mac or message.to ~= to or type(message.time) ~= "number" then
-    return message, "bad"
-  end
-  local now = os.epoch("utc")
-  if peer.last > now + MAX_AGE then peer.last = 0 end -- the clock was set back
-  if message.time <= peer.last or math.abs(now - message.time) > MAX_AGE then return nil end
-  peer.last = message.time
-  return message, "signed"
+  local trust = verify(message, to, peer)
+  if trust then return message, trust end
 end
 
 -- A valid signature counts more than the ID of the server, here and in fromServer(), so a

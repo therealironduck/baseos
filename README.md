@@ -3,7 +3,7 @@
 > [!NOTE]
 > This project is vibe coded: nearly all of the code is written by AI (Claude). It is a hobby project, so use it at your own risk.
 
-A ComputerCraft system for controlling and monitoring a whole Minecraft base in All the Mods 10. So far it can install itself, keep every computer up to date, notice when one goes missing, and switch farms on and off. See [CLAUDE.md](CLAUDE.md) for the project brief.
+A ComputerCraft system for controlling and monitoring a whole Minecraft base in All the Mods 10. So far it can install itself, keep every computer up to date, notice when one goes missing, and run farms depending on the AE2 stock. See [CLAUDE.md](CLAUDE.md) for the project brief.
 
 ## Installing
 
@@ -13,7 +13,7 @@ Every computer has to be an advanced one and needs a modem that reaches the serv
 wget run https://raw.githubusercontent.com/therealironduck/baseos/main/install.lua
 ```
 
-It asks for the type (`server`, `farm`, `client` or `pocket`) and a name. To skip the questions, add them to the end: `... install.lua client "Mob farm"`. The server downloads from GitHub, all other devices from the server.
+It asks for the type (`server`, `farm`, `storage`, `client` or `pocket`) and a name. To skip the questions, add them to the end: `... install.lua client "Mob farm"`. The server downloads from GitHub, all other devices from the server.
 
 ### Several bases on one Minecraft server
 
@@ -45,10 +45,26 @@ A new farm is switched off. Choose its output, then click `TURN ON`. After a res
 | Output | The side of the computer with the redstone signal, or a side of a Redstone Relay on a wired modem |
 | Inverted | The signal is on while the farm is stopped. A computer that is turned off gives no signal, so such a farm then runs |
 | Signal | Steady, or pulses with their own on and off times |
+| Stock rules | When the farm is needed, see below. Without a rule, it always runs while it is switched on |
+| Measure | What counts as production: the change of the AE2 stock, or everything that arrives in a chest or drawer on a wired modem |
 | Monitor | Where the farm shows its state: monitors that touch the computer, one on a wired modem, or none. Monitors only display, they do not react to touches |
 | Updates | Automatic, or ask first. Then type `approve <id>` on the server for every update |
 
 If a farm cannot reach its output, for example because the relay is gone, it shows an error and the server raises an alert. A farm that is offline cannot be changed, and nothing is saved for later.
+
+### Stock rules
+
+With a rule, a farm runs only while AE2 is low on something. That needs one computer of the type `storage` with an ME Bridge from Advanced Peripherals, attached directly or by wired modem. The bridge needs power and a channel.
+
+Then click `Add item` on the farm or on the server and type a part of the item's name. A full ID such as `minecraft:bone` also works for items that are not in stock. Each item has two amounts: the farm starts below the first one and runs until the second one is reached. With several items, choose whether one low item is enough or all of them have to be low.
+
+The storage computer sends the amounts straight to the farms, so the rules keep working while the server is down. If a farm hears no amount for two minutes, it stops and the server raises an alert. `Stock unknown` changes that to staying as it was, or to running.
+
+The production per hour is the average of the last ten minutes. The AE2 stock only shows what is left after everything that was used, so a chest is more accurate. Items taken out of a chest don't count, but a pipe that empties it quickly hides some of them.
+
+A `rollback` to a version from before stock rules ignores them: farms that are switched on then run all the time.
+
+If there are several storage computers, only the one with the lowest ID is used. To replace it, type `forget <id>` for the old one.
 
 The name and the update setting exist on every computer. Click it in the `DEVICES` list.
 

@@ -8,7 +8,7 @@ local M = {}
 
 local LOG_ROWS = 5
 -- Devices that need attention come first.
-local RANK = { failed = 1, missing = 2, ["approve?"] = 3, unpaired = 4, testing = 5, outdated = 6, offline = 7, ok = 8 }
+local RANK = { failed = 1, missing = 2, ["approve?"] = 3, unpaired = 4, error = 5, testing = 6, outdated = 7, offline = 8, ok = 9 }
 
 function M.run(server)
   local rollout, remote = server.rollout, server.remote
@@ -35,7 +35,9 @@ function M.run(server)
     for id in pairs(entries) do ids[#ids + 1] = id end
     local function describe(id)
       if entries[id] == strangers[id] then return "unpaired", "warn" end
-      return rollout:describe(entries[id])
+      local status, color = rollout:describe(entries[id])
+      if status == "ok" and entries[id].state and entries[id].state.alert then return "error", "bad" end
+      return status, color
     end
     table.sort(ids, function(a, b)
       local ra = RANK[describe(a)]

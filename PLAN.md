@@ -2,15 +2,15 @@
 
 What to do next and what is already known about it. Requirements and decisions are in [CLAUDE.md](CLAUDE.md), commands in [README.md](README.md). Update this file when a step is finished.
 
-## Where we are (2027-01-01)
+## Where we are (2027-01-02)
 
 Step 1 is built and confirmed in ATM10: installer, boot loader, updater with rollback. Still open: the user has not yet confirmed that updating to `5bb8b6e` worked, the first update after a rollback.
 
 Step 2 is built: pairing, signed messages and health checks came with #6, and the release after it refuses unsigned messages. The user has not yet confirmed any of it in-game: run `update`, then pair every computer until the server lists none as `unpaired`.
 
-Step 3 is fully designed, see below. Pull request 1 is merged (#8), but nothing of it has been tried in-game or in the test bench. Several servers next to each other are built on the branch `feat/server-selection`, tested in the emulator only. Next: pull request 2. The in-game checks above do not block building it, but should be done before real farms rely on it.
+Step 3 is fully designed, see below. Pull request 1 is merged (#8), but nothing of it has been tried in-game or in the test bench. Several servers next to each other are merged as well (#9). Pull request 2 is built on the branch `feat/storage`. All of this is tested in the emulator only, with a simulated ME Bridge. Next: merge it, then pull request 3. The in-game checks above do not block building it, but should be done before real farms rely on it.
 
-To settle before pull request 2: amounts go through the server, so a farm with a stock rule stops 2 minutes after the server goes down, unless it is set to run on. CLAUDE.md wants clients to keep working for a day without the server.
+To check in-game first, because the emulator cannot: how long the ME Bridge takes to list a large storage for a search, and whether that causes lag.
 
 ## How signing works
 
@@ -21,6 +21,16 @@ To settle before pull request 2: amounts go through the server, so a farm with a
 - **Releases from before signing** cannot show a code, so the server offers them the current version without registering them. This can be removed once no such computer is left.
 - **Trial:** a release whose signatures are not accepted fails its trial, on the server and on devices.
 - **Speed:** in the emulator, about 0.9 ms to check a report and sign the answer, so 300 devices use about 2% of the server's time.
+
+## How the stock reaches the farms
+
+Decided with the user on 2027-01-02: directly, so the rules also work while the server is down.
+
+- **Key:** the server creates one key for the storage computer and all farms. A device reports which one it has, and gets the current one in a signed answer, encrypted with its own key (HMAC as a one-time pad, never the same nonce twice). `forget` creates a new key, because the removed device knows the old one.
+- **Amounts:** farms send the storage computer the items they need, every minute and when that changes. It reads them every 10 seconds and sends all amounts in one signed message on channel 60000 + ID % 5000. When it starts, it asks the farms for their items.
+- **Reading:** one filtered query per item. Converting the whole storage to Lua is far more work for Minecraft's main thread, so that only happens for a search, at most once a minute.
+- **Searching:** typing into `Add item` is a normal `set` on the farm. The farm asks the storage computer, and the results appear in the farm's description. So it works on every screen that shows the farm.
+- **Hysteresis:** a farm remembers which items are low in `data/low.tbl`, so it continues after a restart even between both amounts.
 
 ## How several servers live side by side
 
@@ -37,7 +47,7 @@ Decided with the user on 2027-01-01.
 ### Pull requests
 
 1. **Shared UI and farm program.** Built. Settings, on/off, pulses, inverted outputs, Redstone Relays, monitor display. The server screen gets a clickable farm list next to its command line. Afterwards farms can be set up and switched at the farm and from the server.
-2. **Storage.** `storage` program with the ME Bridge, capability map, stock rules, throughput. Afterwards farms start and stop by AE2 stock.
+2. **Storage.** Built. `storage` program with the ME Bridge, stock rules, throughput. Afterwards farms start and stop by AE2 stock.
 3. **Pocket computer.** Home screen and farm list. Afterwards every farm can be controlled from anywhere.
 
 Each one comes with emulator tests (`tests/run.sh`) and updates README.md. The pocket computer's Commands menu follows after these three.
@@ -50,7 +60,7 @@ Each one comes with emulator tests (`tests/run.sh`) and updates README.md. The p
 ### How it is built
 
 - `src/lib/app.lua` is the base of every device program. A program lists its settings as data; the base stores, shows and checks them, and answers the server.
-- `src/lib/farm.lua` adds both switches and redstone outputs. `src/programs/farm.lua` is just a list of settings. Rules go into `wanted()` in `farm.lua`. Code for special farms (own status lines, own start and stop) is added when the first one needs it.
+- `src/lib/farm.lua` adds both switches and redstone outputs. `src/programs/farm.lua` is just a list of settings. Rules are in `src/lib/rules.lua`, each with a `type`, so other conditions can follow. Code for special farms (own status lines, own start and stop) is added when the first one needs it.
 - `src/lib/panel.lua` draws a device's description and edits its settings, in any size. The device and the server both use it, and the pocket computer will.
 - Messages: the server sends `watch` to get a description and to hear about changes for 10 seconds, and `set` to change one setting. The device answers with `panel`. Every `hello` carries a short `state` for the lists. Devices only accept signed `watch` and `set`.
 - `src/server/remote.lua` handles one open device. For pocket computers, the server needs one of these per viewer.
@@ -64,12 +74,12 @@ Each one comes with emulator tests (`tests/run.sh`) and updates README.md. The p
 - Throughput: increases in a watched chest or drawer. Without one, the change of the AE2 stock, labelled as such. BaseOS never moves the items itself.
 
 ### Stock
-- One `storage` computer with the ME Bridge reads the items that rules need, about every 10 seconds, and reports to the server. The server passes the amounts on. Devices do not talk to each other.
+- One `storage` computer with the ME Bridge reads the items that rules need, about every 10 seconds, and sends the amounts straight to the farms, see above.
 - No new amounts for 2 minutes: the farm stops by default. Configurable per farm: stop, stay as it was, or run. Farms without a stock rule are not affected.
 - Items are picked by searching AE2 by name. Typing a full item ID also works.
 
 ### Capability map
-- Devices report what they can do, e.g. reading AE2 items. The server combines this and shares it. Features without a provider stay visible but disabled, with the reason. If a provider disappears, farms treat the stock as unknown and the server raises an alert.
+- So far there is only one capability, reading the stock. The server tells every farm which computer provides it. A general map follows once there is a second one. Features without a provider stay visible but disabled, with the reason. If a provider disappears, farms treat the stock as unknown and the server raises an alert.
 
 ### Pocket computer
 - All commands go through the server, which makes revoking a pocket computer easy. No remote control while the server is down.
@@ -95,7 +105,7 @@ Each one comes with emulator tests (`tests/run.sh`) and updates README.md. The p
 
 Read from the source of AP 0.8.2a, CC 1.120.2 and AE2 19.2.20 on 2027-01-01, not tested in-game.
 
-- ME Bridge: type `me_bridge`, needs a channel. Check `isOnline()` first: without power, items look absent instead of causing an error. `getItem({ name = ... })` returns only the first match, so add up `getItems(filter)` for items with variants. Absent: `nil`. Unknown name: `nil, "ITEM_NOT_FOUND"`. Every query rebuilds AE2's full stock list, so prefer one query over many. No event for stock changes.
+- ME Bridge: type `me_bridge`, needs a channel. Check `isOnline()` first: without power, items look absent instead of causing an error. `getItem({ name = ... })` returns only the first match, so add up `getItems(filter)` for items with variants. Absent: `nil`. Unknown name: `nil, "ITEM_NOT_FOUND"`. Every query rebuilds AE2's full stock list, but converting the entries to Lua costs more, so filter. Every call waits for the next tick. `displayName` has brackets: `[Iron Ingot]`. No event for stock changes.
 - `craftItem` needs an explicit `count`; the default is 2^31-1.
 - Chests and Functional Storage drawers work as CC inventories, also over wired modems. An ME Interface only shows its own slots.
 - Redstone Relay: type `redstone_relay`, same methods as `redstone`. CC before 1.121 may lose redstone output when the world loads, so set outputs again at every start.
@@ -118,6 +128,6 @@ The order is a proposal.
 
 ## Small things noticed along the way
 
-- The emulator once froze completely during a reboot in `test_client_crashes_on_start` (2027-01-01). It did not happen again in 22 more runs, nor in 22 runs of the code before signing.
+- `test_client_crashes_on_start` rarely fails because all computers except the server freeze. Stack traces from 2027-01-02 show why: CraftOS-PC deadlocks in its modem code when one computer sends a message while another one restarts. Not a BaseOS problem, run the test again.
 - Pairing, `update` and `rollback` from an admin's pocket computer. The user definitely wants this. It needs a way to tell admins from other players (step 4).
 - The emulator has CC 1.112, the pack lists 1.120.2. Note any differences found in-game here.

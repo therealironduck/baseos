@@ -1,10 +1,10 @@
 """Usage: tests/run.sh [name filter]. Runs the tests in parallel."""
 import os, sys, time, traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
-import test_farms, test_network, test_servers, test_updates
+import test_farms, test_network, test_servers, test_storage, test_updates
 from harness import EmulatorCrash
 
-TESTS = {name: test for module in (test_updates, test_network, test_farms, test_servers)
+TESTS = {name: test for module in (test_updates, test_network, test_farms, test_servers, test_storage)
          for name, test in vars(module).items() if name.startswith("test_")}
 
 def run(name):
