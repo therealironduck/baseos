@@ -77,7 +77,7 @@ function M.settings(stock)
       local item = rule.type == "stock" and rule.item or "?"
       local count, why = stock:read(item)
       list[#list + 1] = { id = "item " .. item, kind = "heading", label = rule.name or "Unknown rule",
-        get = function() return count and fields.amount(count) .. " in stock" or why end }
+        get = function() return count and fields.amount(count) .. " stored" or why end }
       -- Moving one amount past the other takes that one along, instead of refusing it.
       list[#list + 1] = { id = "start " .. item, kind = "number", label = "  Start below", min = 1, max = MAX_AMOUNT, whole = true,
         get = function() return rule.start end,
@@ -94,7 +94,7 @@ function M.settings(stock)
       query = stock.query, set = function(value) return add(app, value) end }
     if #rules > 1 then
       list[#list + 1] = { id = "combine", kind = "choice", label = "Run when", default = "any",
-        options = { { "any", "any item is low" }, { "all", "all items are low" } } }
+        options = { { "any", "any is low" }, { "all", "all are low" } } }
     end
     if #rules > 0 then
       list[#list + 1] = { id = "unknown", kind = "choice", label = "Stock unknown", default = M.STOP,

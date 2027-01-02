@@ -1,6 +1,6 @@
 """End-to-end tests for controlling farms from a pocket computer."""
 import time
-from test_farms import FARM, choose, farms, open_farm, output, shows
+from test_farms import BACK, FARM, choose, farms, open_farm, output, scroll, shows
 
 OTHER, POCKET = 2, 3
 
@@ -8,15 +8,10 @@ OTHER, POCKET = 2, 3
 def pocket(test): return farms(test, {FARM: "farm Mobs", OTHER: "farm Apples", POCKET: "pocket Phone"})
 
 
-def scroll(net, steps):
-    net.lua(POCKET, f"os.queueEvent('mouse_scroll', {steps}, 5, 8)")
-    time.sleep(0.3)
-
-
 def open_list(net):
     shows(net, POCKET, "ONLINE", "FARMS")
     net.click(POCKET, "FARMS")
-    shows(net, POCKET, "< BACK", "Mobs", "Apples")
+    shows(net, POCKET, BACK, "Mobs", "Apples")
 
 
 @pocket
@@ -28,15 +23,12 @@ def test_pocket_controls_a_farm(net):
     assert screen.index("Apples") < screen.index("Mobs"), screen
     net.click(POCKET, "Mobs")
     shows(net, POCKET, "SETUP", "Output is not set")
-    scroll(net, 8)
     choose(net, POCKET, "Output", "left")
-    scroll(net, -30)
     net.click(POCKET, "TURN ON")
     net.wait("signal", lambda: output(net))
     shows(net, POCKET, "RUNNING", "TURN OFF")
     # The server shows the same farm at the same time. A refusal only concerns who asked.
     open_farm(net)
-    scroll(net, 8)
     net.click(POCKET, "Name")
     shows(net, POCKET, "SAVE")
     net.enter(POCKET, " ", "Mobs")
@@ -44,18 +36,18 @@ def test_pocket_controls_a_farm(net):
     assert "empty" not in net.screen(0), net.screen(0)
     net.click(POCKET, "CANCEL")
     net.click(FARM, "TURN OFF")
-    scroll(net, -30)
+    scroll(net, POCKET, -50)
     shows(net, POCKET, "OFF", "TURN ON")
     shows(net, 0, "TURN ON")
     # Problems come first in the list, with the reason.
     net.lua(FARM, "testPlug('redstone_relay_1', 'redstone_relay')")
     choose(net, FARM, "Output", "relay 1 top")
     net.lua(FARM, "testPlug('redstone_relay_1')")
-    net.click(POCKET, "< BACK")
+    net.click(POCKET, BACK)
     shows(net, POCKET, "ERROR", "relay 1 is missing")
     screen = net.screen(POCKET)
     assert screen.index("Mobs") < screen.index("Apples"), screen
-    net.click(POCKET, "< BACK")
+    net.click(POCKET, BACK)
     shows(net, POCKET, "1 problem")
     # Its own settings are still there.
     net.click(POCKET, "THIS COMPUTER")
@@ -71,7 +63,7 @@ def test_pocket_with_unreachable_devices(net):
     net.turn_off(FARM)
     shows(net, POCKET, "Not reachable")
     assert "TURN" not in net.screen(POCKET)
-    net.click(POCKET, "< BACK")
+    net.click(POCKET, BACK)
     shows(net, POCKET, "OFFLINE")
     net.turn_on(FARM)
     net.wait("return", lambda: "OFFLINE" not in net.screen(POCKET), 20)
@@ -80,9 +72,9 @@ def test_pocket_with_unreachable_devices(net):
     boots = net.boots(0)
     net.lua(0, "os.queueEvent('terminate')")
     shows(net, POCKET, "The server does not")
-    net.click(POCKET, "< BACK")
+    net.click(POCKET, BACK)
     shows(net, POCKET, "The server does not")
-    net.click(POCKET, "< BACK")
+    net.click(POCKET, BACK)
     shows(net, POCKET, "OFFLINE", "Server:")
     net.lua(0, "_G.testReboot = true")
     net.wait("restart", lambda: net.boots(0) > boots)
@@ -91,7 +83,7 @@ def test_pocket_with_unreachable_devices(net):
     net.type("forget 3")
     net.wait("code", lambda: net.code(POCKET) is None and "FARMS" in net.screen(POCKET))
     shows(net, POCKET, "The server does not")
-    net.click(POCKET, "< BACK")
+    net.click(POCKET, BACK)
     net.wait("code", lambda: net.code(POCKET))
 
 

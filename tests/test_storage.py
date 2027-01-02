@@ -1,6 +1,6 @@
 """End-to-end tests for stock rules, the storage computer and throughput."""
 import json, re, time
-from test_farms import FARM, choose, farms, open_farm, output, shows
+from test_farms import FARM, choose, farms, find, open_farm, output, scroll, shows
 
 STORAGE, OTHER = 2, 3
 IRON, GOLD = "minecraft:iron_ingot", "minecraft:gold_ingot"
@@ -30,20 +30,6 @@ def prepare(net, amounts):
     choose(net, FARM, "Output", "left")
     net.click(FARM, "TURN ON")
     net.wait("signal without a rule", lambda: output(net))
-
-
-def scroll(net, id, steps):
-    net.lua(id, f"os.queueEvent('mouse_scroll', {steps}, 5, 8)")
-    time.sleep(0.3)
-
-
-def find(net, id, text):
-    """Scrolls until a line of the settings is visible."""
-    scroll(net, id, -50)
-    for _ in range(12):
-        if text in net.screen(id): return
-        scroll(net, id, 3)
-    raise AssertionError(f"no '{text}' on screen {id}:\n{net.screen(id)}")
 
 
 def add(net, id, text, result=None):
@@ -157,14 +143,14 @@ def test_several_items_and_throughput(net):
     scroll(net, FARM, -50)
     shows(net, FARM, "RUNNING", "Gold Ingot: 50 / 2000")
     find(net, FARM, "Run when")
-    choose(net, FARM, "Run when", "all items are low")
+    choose(net, FARM, "Run when", "all are low")
     scroll(net, FARM, -50)
     shows(net, FARM, "WAITING", "Iron Ingot: 5000")
     net.lua(FARM, "testPlug('right', 'monitor', 29, 12)")
     stock(net, {IRON: 5000, GOLD: 150})
     def rate(): return net.lua(FARM, "return testMonitor('right')")
     net.wait("gain of the AE2 stock", lambda: re.search(r"AE2 \+\d{4}", rate()))
-    shows(net, FARM, "AE2 stock change")
+    assert re.search(r"AE2 stock +\+\d", net.screen(FARM)), net.screen(FARM)
     # Only the first rule is removed, which leaves the gold.
     find(net, FARM, "  Remove")
     net.click(FARM, "  Remove")

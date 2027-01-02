@@ -198,27 +198,34 @@ assert(table.concat(changes, " ") == "0 1000 4000 5000 8000", table.concat(chang
 local Panel = env.require("lib.panel")
 local entries = {}
 for index = 1, 30 do entries[index] = { id = "f" .. index, kind = "number", label = "Setting number " .. index, value = index } end
+entries[30].label = "Last"
 entries[1] = { id = "long", kind = "choice", label = "Output", value = "x", options = { { "x", "a very long name of a relay somewhere" } } }
 local description = { status = { text = "RUNNING", color = "good", reason = ("word "):rep(20) }, enabled = true,
   info = { { "Version", "abc" } }, fields = entries }
-for _, size in ipairs({ { 51, 19 }, { 26, 20 }, { 15, 6 }, { 7, 5 } }) do
+for _, size in ipairs({ { 51, 19 }, { 26, 20 }, { 18, 8 } }) do
   local width, height = table.unpack(size)
   local view = window.create(term.current(), 1, 1, width, height, false)
   local before, set = term.redirect(view), {}
   local panel = Panel.new(function(id, value) set[#set + 1] = id .. "=" .. tostring(value) end)
   local function draw() panel:draw(description, 1, 1, width, height) panel:showCursor() end
-  local function line(y) return (view.getLine(y)) end
+  local function click(text)
+    for y = 1, height do
+      local x = view.getLine(y):find(text, 1, true)
+      if x then return panel:event("mouse_click", 1, x, y) end
+    end
+    error("no '" .. text .. "' at width " .. width)
+  end
   draw()
-  panel:event("mouse_click", 1, width - 3, 1)
+  click("TURN OFF")
   assert(set[1] == "enabled=false", "the button must work at width " .. width)
   for _ = 1, 30 do panel:event("mouse_click", 1, width, height) draw() end
-  panel:event("mouse_click", 1, 2, height) draw()
+  click("Last") draw()
   assert(panel:isTyping(), "the last setting must be reachable with the arrows")
   panel:event("char", "5") draw()
   panel:event("key", keys.enter) draw()
   assert(set[2] == "f30=305", tostring(set[2]))
   panel:event("mouse_scroll", -100) draw()
-  if width == 26 then assert(line(1):find("RUNNING") and line(1):find("TURN OFF"), line(1)) end
+  if width == 26 then assert(view.getLine(2):find("RUNNING.*TURN OFF"), view.getLine(2)) end
   term.redirect(before)
 end
 

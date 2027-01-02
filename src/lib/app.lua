@@ -141,10 +141,10 @@ function M:describe()
     description.info[#description.info + 1] = entry
   end
   local version = self.ctx.version:sub(1, 7) .. (self.ctx.trial and " (testing)" or "")
-  description.info[#description.info + 1] = { "Program", self.device.program }
-  description.info[#description.info + 1] = { "Version", version }
-  description.info[#description.info + 1] = { "Server", self.device.server and self.device.server.name or "?" }
-  description.info[#description.info + 1] = { "ID", "#" .. os.getComputerID() }
+  description.about = {
+    { "Program", self.device.program }, { "Version", version },
+    { "Server", self.device.server and self.device.server.name or "?" }, { "ID", "#" .. os.getComputerID() },
+  }
   for _, field in ipairs(self:allFields()) do
     if not field.visible or field.visible(self) then
       description.fields[#description.fields + 1] = self:describeField(field)
@@ -197,14 +197,10 @@ end
 function M:draw()
   local width, height = term.getSize()
   local connected = self.link.connected
-  ui.header(self.label, connected and "ONLINE" or "OFFLINE", connected and ui.color.good or ui.color.warn)
-  ui.text(1, 2, "", nil, nil, width)
-  local y = 3
-  for _, note in ipairs(self:notes()) do
-    ui.text(1, y, " " .. note[1], ui.color[note[2]], nil, width)
-    y = y + 1
-  end
-  if y > 3 then ui.text(1, y, "", nil, nil, width) y = y + 1 end
+  ui.header(self.label, { right = connected and "ONLINE" or "OFFLINE", color = connected and "good" or "warn", dot = true })
+  local notes = {}
+  ui.notice(notes, self:notes(), width)
+  local y = ui.rows(1, ui.HEADER + 1, width, notes)
   self.panel:draw(self:describe(), 1, y, width, height - y + 1)
   self.panel:showCursor()
 end
