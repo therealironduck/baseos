@@ -27,6 +27,7 @@ function os.reboot()
 end
 
 local width, height = term.getSize()
+if fs.exists("/test/pocket") then width, height = 26, 20 end
 local screen = window.create(term.current(), 1, 1, width, height, true)
 
 function _G.testType(text)

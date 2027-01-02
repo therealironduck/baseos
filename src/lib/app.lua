@@ -7,6 +7,7 @@
 --   status   returns { text, color, reason }, plus `alert` if the server should raise one
 --            and `rate` for a monitor. Programs with a status can be switched on and off,
 --   always   unless this is set
+--   screen   replaces the normal screen of the device
 --   stock    whether the device needs the key for the stock, see lib/group.lua
 --   info     more lines to show, a list of { label, text, color }
 local fields = require("lib.fields")
@@ -242,7 +243,7 @@ end
 function M:tasks()
   return function() link.run(self.ctx, self.device, self.link) end,
     function() listen(self) end,
-    function() screen(self) end
+    self.program.screen or function() screen(self) end
 end
 
 return M

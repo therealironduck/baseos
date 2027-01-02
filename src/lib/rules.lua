@@ -90,7 +90,7 @@ function M.settings(stock)
       if item == "?" then for _ = 1, 3 do table.remove(list) end end
     end
     list[#list + 1] = { id = "add_item", kind = "search", label = "Add item",
-      disabled = not group.provider() and "needs a storage computer" or nil,
+      disabled = not group.provider() and "needs storage" or nil,
       query = stock.query, set = function(value) return add(app, value) end }
     if #rules > 1 then
       list[#list + 1] = { id = "combine", kind = "choice", label = "Run when", default = "any",

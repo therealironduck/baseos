@@ -41,12 +41,18 @@ function M:state()
   return not self.heard and now - self.opened <= ANSWER_MS and "loading" or "silent"
 end
 
+-- Several screens may control the same device. Everybody hears its answers, so each change
+-- needs an ID that no other screen uses.
+function M:newId()
+  self.count = self.count + 1
+  return os.getComputerID() .. "-" .. self.count
+end
+
 function M:set(key, value)
   -- Never kept for later: a device that is gone must not change when it returns.
   if self:state() ~= "ready" then return "Not reachable, nothing was changed" end
-  self.count = self.count + 1
-  self.notice, self.pending = nil, { id = self.count, at = self.now() }
-  self.send(self.id, { t = "set", body = { id = self.count, key = key, value = value } })
+  self.notice, self.pending = nil, { id = self:newId(), at = self.now() }
+  self.send(self.id, { t = "set", body = { id = self.pending.id, key = key, value = value } })
 end
 
 function M:receive(id, body)

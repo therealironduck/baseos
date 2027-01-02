@@ -1,4 +1,5 @@
 -- Shared look of all BaseOS screens.
+local strings = require("cc.strings")
 local M = {}
 
 M.color = {
@@ -33,6 +34,14 @@ function M.text(x, y, text, color, background, width)
   term.setTextColor(color or M.color.text)
   term.setBackgroundColor(background or M.color.background)
   term.write(text)
+end
+
+-- Writes wrapped text and returns how many lines it took.
+function M.paragraph(x, y, text, color, width, maxLines)
+  local lines = strings.wrap(text, math.max(1, width))
+  local count = math.min(#lines, maxLines or #lines)
+  for index = 1, count do M.text(x, y + index - 1, lines[index], color, nil, width) end
+  return count
 end
 
 function M.header(title, right, rightColor)

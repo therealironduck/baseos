@@ -8,7 +8,7 @@ Step 1 is built and confirmed in ATM10: installer, boot loader, updater with rol
 
 Step 2 is built: pairing, signed messages and health checks came with #6, and the release after it refuses unsigned messages. The user has not yet confirmed any of it in-game: run `update`, then pair every computer until the server lists none as `unpaired`.
 
-Step 3 is fully designed, see below. Pull request 1 is merged (#8), but nothing of it has been tried in-game or in the test bench. Several servers next to each other are merged as well (#9). Pull request 2 is built on the branch `feat/storage`. All of this is tested in the emulator only, with a simulated ME Bridge. Next: merge it, then pull request 3. The in-game checks above do not block building it, but should be done before real farms rely on it.
+Step 3 is fully designed, see below. Pull requests 1 (#8) and 2 (#10) are merged, and so are several servers next to each other (#9). Pull request 3 is built on the branch `feat/pocket-control`. All of this is tested in the emulator only, with a simulated ME Bridge. Next: merge it, then try steps 2 and 3 in-game before real farms rely on them, and design step 4.
 
 To check in-game first, because the emulator cannot: how long the ME Bridge takes to list a large storage for a search, and whether that causes lag.
 
@@ -48,12 +48,12 @@ Decided with the user on 2027-01-01.
 
 1. **Shared UI and farm program.** Built. Settings, on/off, pulses, inverted outputs, Redstone Relays, monitor display. The server screen gets a clickable farm list next to its command line. Afterwards farms can be set up and switched at the farm and from the server.
 2. **Storage.** Built. `storage` program with the ME Bridge, stock rules, throughput. Afterwards farms start and stop by AE2 stock.
-3. **Pocket computer.** Home screen and farm list. Afterwards every farm can be controlled from anywhere.
+3. **Pocket computer.** Built. Home screen and farm list. Afterwards every farm can be controlled from anywhere.
 
 Each one comes with emulator tests (`tests/run.sh`) and updates README.md. The pocket computer's Commands menu follows after these three.
 
 ### Installing
-- At the farm itself, the user only installs BaseOS and reads the pairing code. Everything else, including the first setup (name, output side, rule), also works from the server, and from a pocket computer once pull request 3 is done.
+- At the farm itself, the user only installs BaseOS and reads the pairing code. Everything else, including the first setup (name, output side, rule), also works from the server and from a pocket computer.
 - `farm` is a new program next to `client`. Existing `client` computers stay as they are. Running the installer again and choosing `farm` converts one and keeps its pairing.
 - The installer warns on a computer that is not advanced. Keyboard controls for normal computers are dropped.
 
@@ -61,9 +61,10 @@ Each one comes with emulator tests (`tests/run.sh`) and updates README.md. The p
 
 - `src/lib/app.lua` is the base of every device program. A program lists its settings as data; the base stores, shows and checks them, and answers the server.
 - `src/lib/farm.lua` adds both switches and redstone outputs. `src/programs/farm.lua` is just a list of settings. Rules are in `src/lib/rules.lua`, each with a `type`, so other conditions can follow. Code for special farms (own status lines, own start and stop) is added when the first one needs it.
-- `src/lib/panel.lua` draws a device's description and edits its settings, in any size. The device and the server both use it, and the pocket computer will.
+- `src/lib/panel.lua` draws a device's description and edits its settings, in any size. The device, the server and the pocket computer all use it.
 - Messages: the server sends `watch` to get a description and to hear about changes for 10 seconds, and `set` to change one setting. The device answers with `panel`. Every `hello` carries a short `state` for the lists. Devices only accept signed `watch` and `set`.
-- `src/server/remote.lua` handles one open device. For pocket computers, the server needs one of these per viewer.
+- `src/lib/viewer.lua` and `src/lib/remote.lua` show one open device, on the server and on pocket computers.
+- Pocket computers ask the server for `overview` every 4 seconds: one status line and all farms. To control a farm, they send `relay` with a `watch` or `set` inside. The server checks the sender, signs the message for the farm and sends the farm's answers to every pocket computer that looked at it in the last 10 seconds. Roles from step 4 belong into `src/server/relay.lua`.
 
 ### Farm
 - One on/off signal or a pulse with configurable timing. Sides are configurable per device, can be inverted, and may belong to a Redstone Relay on a wired modem. No sequences.
@@ -128,6 +129,6 @@ The order is a proposal.
 
 ## Small things noticed along the way
 
-- `test_client_crashes_on_start` rarely fails because all computers except the server freeze. Stack traces from 2027-01-02 show why: CraftOS-PC deadlocks in its modem code when one computer sends a message while another one restarts. Not a BaseOS problem, run the test again.
+- CraftOS-PC sometimes locks up when one computer sends a message while another one restarts, seen in stack traces on 2027-01-02. Not a BaseOS problem. The test harness recognises it on Linux, by emulator threads that wait for a lock for 10 seconds, and repeats the test.
 - Pairing, `update` and `rollback` from an admin's pocket computer. The user definitely wants this. It needs a way to tell admins from other players (step 4).
 - The emulator has CC 1.112, the pack lists 1.120.2. Note any differences found in-game here.

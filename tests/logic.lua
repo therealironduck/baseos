@@ -224,14 +224,16 @@ end
 
 -- Controlling a device from the server.
 local clock, sent = 0, {}
-local remote = module("server/remote.lua").new({ now = function() return clock end, send = function(id, m) sent[#sent + 1] = id .. m.t end })
+local remote = module("lib/remote.lua").new({ now = function() return clock end, send = function(id, m) sent[#sent + 1] = id .. m.t end })
 remote:open(5)
 assert(remote:state() == "loading" and remote:set("a", 1), "nothing may be sent before the device answered")
 remote:receive(6, { panel = {} })
 assert(remote:state() == "loading", "another device answered")
 remote:receive(5, { panel = {} })
 assert(remote:state() == "ready" and not remote:set("a", 1) and remote.pending)
-remote:receive(5, { panel = {}, answer = { id = 1, problem = "no" } })
+remote:receive(5, { panel = {}, answer = { id = "99-1", problem = "no" } })
+assert(remote.pending and not remote.notice, "the answer was meant for another screen")
+remote:receive(5, { panel = {}, answer = { id = remote.pending.id, problem = "no" } })
 assert(not remote.pending and remote.notice == "no")
 remote:set("a", 2)
 clock = 5000 remote:tick()

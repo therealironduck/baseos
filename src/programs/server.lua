@@ -9,9 +9,11 @@ local sha1 = require("lib.sha1")
 local ui = require("lib.ui")
 local Console = require("server.console")
 local Health = require("server.health")
-local Remote = require("server.remote")
+local overview = require("server.overview")
+local Relay = require("server.relay")
 local Rollout = require("server.rollout")
 local Stock = require("server.stock")
+local Viewer = require("lib.viewer")
 
 local CHUNK = 16 * 1024
 local MAX_STRANGERS = 50
@@ -75,10 +77,16 @@ return function(ctx, device)
     path = fs.combine(dataDir, "stock.tbl"), now = rollout.now, devices = rollout.devices, keys = deviceKeys,
   })
 
-  local remote = Remote.new({
-    now = rollout.now,
-    send = function(id, message) if deviceKeys[id] then net.toDevice(id, message) end end,
+  local function sendTo(id, message) if deviceKeys[id] then net.toDevice(id, message) end end
+  local viewer = Viewer.new({
+    now = rollout.now, send = sendTo,
+    name = function(id) return rollout:name(id) end,
+    silent = function(id)
+      local entry = rollout.devices[id]
+      return entry and rollout:isOnline(entry) and "Does not answer. It may need an update" or "Not reachable"
+    end,
   })
+  local relay = Relay.new({ now = rollout.now, send = sendTo, devices = rollout.devices })
 
   -- Computers that sent something without a valid signature. Kept apart from the registry
   -- and only for a short time, because anybody can send such messages.
@@ -190,8 +198,20 @@ return function(ctx, device)
   -- The description of a device whose settings are open, see lib/panel.lua.
   function handlers.panel(id, body, trust)
     if trust ~= "signed" then return end
-    remote:receive(id, body)
+    viewer.remote:receive(id, body)
+    relay:receive(id, body)
     os.queueEvent("baseos_status")
+  end
+
+  -- Pocket computers: the state of the base, and commands for a farm.
+  function handlers.overview(id, _, trust)
+    if trust ~= "signed" then error("not paired", 0) end
+    relay:check(id)
+    return { farms = overview.farms(rollout), status = overview.status(rollout) }
+  end
+
+  function handlers.relay(id, body, trust)
+    if trust == "signed" then relay:command(id, body) end
   end
 
   local cachedKey, cachedData
@@ -414,7 +434,7 @@ return function(ctx, device)
   end
 
   local console = {
-    rollout = rollout, remote = remote, lines = lines,
+    rollout = rollout, viewer = viewer, lines = lines,
     status = function() return { name = device.label, port = net.port, version = ctx.version, trial = ctx.trial, busy = busy, modems = modems } end,
     strangers = function()
       local found = {}

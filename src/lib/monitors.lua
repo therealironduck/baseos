@@ -24,7 +24,7 @@ end
 -- By default only monitors that touch the computer are used. Others may hang on the same
 -- cable, but belong to another farm.
 function M.options()
-  local options = { { M.AUTO, "attached directly" }, { M.NONE, "none" } }
+  local options = { { M.AUTO, "attached" }, { M.NONE, "none" } }
   for _, name in ipairs(list()) do
     if not isSide(name) then options[#options + 1] = { name, name:gsub("_", " ") .. "" } end
   end

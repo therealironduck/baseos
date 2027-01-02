@@ -145,7 +145,7 @@ def test_unknown_stock(net):
     # Without a storage computer, nobody can add items.
     net.type("forget 2")
     shows(net, FARM, "There is no storage computer")
-    find(net, FARM, "needs a storage computer")
+    find(net, FARM, "needs storage")
 
 
 @storage()

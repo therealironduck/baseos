@@ -1,10 +1,10 @@
 """Usage: tests/run.sh [name filter]. Runs the tests in parallel."""
 import os, sys, time, traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
-import test_farms, test_network, test_servers, test_storage, test_updates
+import test_farms, test_network, test_pocket, test_servers, test_storage, test_updates
 from harness import EmulatorCrash
 
-TESTS = {name: test for module in (test_updates, test_network, test_farms, test_servers, test_storage)
+TESTS = {name: test for module in (test_updates, test_network, test_farms, test_servers, test_storage, test_pocket)
          for name, test in vars(module).items() if name.startswith("test_")}
 
 def run(name):
@@ -12,7 +12,7 @@ def run(name):
     while True:
         try: TESTS[name]()
         except EmulatorCrash:
-            # CraftOS-PC sometimes segfaults. Failed checks are never repeated.
+            # CraftOS-PC sometimes segfaults or locks up. Failed checks are never repeated.
             crashes += 1
             if crashes < 3: continue
             return name, time.time() - started, crashes, traceback.format_exc(limit=-3)
