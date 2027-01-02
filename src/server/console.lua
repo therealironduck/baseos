@@ -1,30 +1,20 @@
 -- Screen of the server: lists of devices and farms, the settings of a device, the log and
 -- a command line. `server` gives access to what it shows:
---   rollout, remote, lines, isPaired(id), strangers() and status(), submit(text)
+--   rollout, viewer, lines, strangers(), status() and submit(text)
 local strings = require("cc.strings")
-local Panel = require("lib.panel")
+local overview = require("server.overview")
 local ui = require("lib.ui")
 local M = {}
 
-local LOG_ROWS = 5
+local LOG_ROWS = 5 -- at least, it also uses what the list leaves free
 -- Devices that need attention come first.
 local RANK = { failed = 1, missing = 2, ["approve?"] = 3, unpaired = 4, error = 5, testing = 6, outdated = 7, offline = 8, ok = 9 }
 
 function M.run(server)
-  local rollout, remote = server.rollout, server.remote
+  local rollout, viewer = server.rollout, server.viewer
   local input, previous = "", ""
   local tab, views = "devices", { devices = {}, farms = {} }
-  local areas, panel = {}, nil
-
-  local function close()
-    remote:close()
-    panel = nil
-  end
-
-  local function open(id)
-    remote:open(id)
-    panel = Panel.new(function(key, value) return remote:set(key, value) end)
-  end
+  local areas = {}
 
   -- Lists -----------------------------------------------------------------
 
@@ -47,7 +37,7 @@ function M.run(server)
     end)
     for _, id in ipairs(ids) do
       rows[#rows + 1] = {
-        action = entries[id] ~= strangers[id] and function() open(id) end or nil,
+        action = entries[id] ~= strangers[id] and function() viewer:open(id) end or nil,
         draw = function(x, y, width)
           local entry = entries[id]
           local status, color = describe(id)
@@ -60,32 +50,12 @@ function M.run(server)
     return rows
   end
 
-  -- What a farm last said about itself, unless it is gone.
-  local function farmState(device)
-    local status, color = rollout:describe(device)
-    if device.missing then return 1, "MISSING", color, "Not reachable" end
-    if not rollout:isOnline(device) then return 2, status:upper(), "warn", "Not reachable" end
-    local state = device.state or {}
-    return state.alert and 1 or 3, state.text or "?", state.color or "dim", state.reason or ""
-  end
-
   local function farmRows()
-    local farms, rows, problems = {}, {}, false
-    for id, device in pairs(rollout.devices) do
-      if device.farm then
-        local rank, text, color, reason = farmState(device)
-        problems = problems or rank == 1
-        farms[#farms + 1] = { id = id, name = device.label or "?", rank = rank, text = text, color = color, reason = reason }
-      end
-    end
-    table.sort(farms, function(a, b)
-      if a.rank ~= b.rank then return a.rank < b.rank end
-      if a.name:lower() ~= b.name:lower() then return a.name:lower() < b.name:lower() end
-      return a.id < b.id
-    end)
+    local farms, rows = overview.farms(rollout), {}
+    local problems = farms[1] ~= nil and farms[1].rank == 1
     for _, farm in ipairs(farms) do
       rows[#rows + 1] = {
-        action = function() open(farm.id) end,
+        action = function() viewer:open(farm.id) end,
         draw = function(x, y, width)
           local name = math.floor(width * 0.4)
           ui.text(x, y, " " .. farm.name, nil, nil, name)
@@ -128,43 +98,20 @@ function M.run(server)
     ui.text(x, 3, ("%d online, %d total"):format(rollout:onlineCount(), total)
       .. (unpaired > 0 and (", %d to pair"):format(unpaired) or ""), ui.color.dim, nil, width - x + 1)
     local rows = tab == "farms" and farms or deviceRows(strangers)
-    ui.list(areas, 1, 4, width, height - 4 - LOG_ROWS, rows, views[tab])
+    local free = height - 4
+    local listRows = math.max(1, math.min(#rows + 1, free - LOG_ROWS))
+    local logRows = free - listRows
+    ui.list(areas, 1, 4, width, listRows, rows, views[tab])
 
     local log, lines = {}, server.lines
-    for index = math.max(1, #lines - LOG_ROWS + 1), #lines do
+    for index = math.max(1, #lines - logRows + 1), #lines do
       local color = lines[index].level == "alert" and ui.color.bad or ui.color.dim
       for _, part in ipairs(strings.wrap(lines[index].text, width - 2)) do log[#log + 1] = { text = part, color = color } end
     end
-    for row = 1, LOG_ROWS do
-      local line = log[#log - LOG_ROWS + row]
-      ui.text(1, height - 1 - LOG_ROWS + row, line and " " .. line.text or "", line and line.color, nil, width)
+    for row = 1, logRows do
+      local line = log[#log - logRows + row]
+      ui.text(1, height - 1 - logRows + row, line and " " .. line.text or "", line and line.color, nil, width)
     end
-  end
-
-  -- One device ------------------------------------------------------------
-
-  local function drawDevice(width, height)
-    local id, state = remote.id, remote:state()
-    ui.header("        " .. rollout:name(id), state == "ready" and "ONLINE" or "", ui.color.good)
-    ui.button(areas, 1, 1, " < BACK ", close, ui.color.background, ui.color.accent)
-    ui.text(1, 2, "", nil, nil, width)
-    local function message(text, color)
-      for y = 3, height - 1 do ui.text(1, y, "", nil, nil, width) end
-      panel:close()
-      panel.areas = {}
-      ui.text(1, 3, " " .. text, color, nil, width)
-    end
-    if state == "loading" then return message("Connecting...", ui.color.dim) end
-    if state == "silent" then
-      local device = rollout.devices[id]
-      return message(device and rollout:isOnline(device) and "Does not answer. It may need an update"
-        or "Not reachable", ui.color.warn)
-    end
-    if remote.pending then ui.text(1, 2, " Saving...", ui.color.dim, nil, width) end
-    if remote.notice then ui.text(1, 2, " " .. remote.notice, ui.color.bad, nil, width) end
-    -- During a rollout, a device may describe itself in a way this release does not know.
-    local ok, err = pcall(panel.draw, panel, remote.description, 1, 3, width, height - 3)
-    if not ok then message("Cannot be shown: " .. tostring(err), ui.color.bad) end
   end
 
   -- Main ------------------------------------------------------------------
@@ -173,20 +120,21 @@ function M.run(server)
     local width, height = term.getSize()
     term.setCursorBlink(false)
     areas = {}
-    if remote.id and not rollout.devices[remote.id] then close() end -- it was removed
-    if remote.id then drawDevice(width, height) else drawLists(width, height, server.status()) end
+    if viewer:id() and not rollout.devices[viewer:id()] then viewer:close() end -- it was removed
+    if viewer:id() then viewer:draw(height - 1) else drawLists(width, height, server.status()) end
     local visible = input:sub(-(width - 4))
     ui.text(1, height, " > " .. visible, ui.color.text, ui.color.panel, width)
-    if panel and panel:isTyping() then return panel:showCursor() end
+    if viewer:isTyping() then return viewer:showCursor() end
     term.setCursorPos(4 + #visible, height)
     term.setCursorBlink(true)
   end
 
   local function handle(event, a, b, c)
     if event == "baseos_status" or event == "term_resize" then return true end
-    if event == "mouse_click" and ui.click(areas, b, c) then return true end
-    if panel then
-      if panel:event(event, a, b, c) then return true end
+    if viewer:id() then
+      if viewer:event(event, a, b, c) then return true end
+    elseif event == "mouse_click" then
+      return ui.click(areas, b, c)
     elseif event == "mouse_scroll" then
       views[tab].scroll = (views[tab].scroll or 0) + a
       return true
@@ -196,7 +144,7 @@ function M.run(server)
     if a == keys.backspace then input = input:sub(1, -2) return true end
     if a == keys.up then input = previous return true end
     if (a == keys.enter or a == keys.numPadEnter) and input ~= "" then
-      if panel then close() end -- so the answer is visible
+      if viewer:id() then viewer:close() end -- so the answer is visible
       previous, input = input, ""
       server.submit(previous)
       return true
@@ -205,7 +153,7 @@ function M.run(server)
   end
 
   while true do
-    remote:tick()
+    viewer.remote:tick()
     draw()
     local timer = os.startTimer(1)
     repeat

@@ -1,5 +1,5 @@
 """Runs a small network of BaseOS computers in CraftOS-PC against a fake GitHub."""
-import ctypes, hashlib, json, os, re, shutil, signal, subprocess, tempfile, threading, time
+import ctypes, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -37,7 +37,24 @@ def source_at(commit):
 
 
 class EmulatorCrash(Exception):
-    """CraftOS-PC itself died, which says nothing about BaseOS."""
+    """CraftOS-PC itself died or locked up, which says nothing about BaseOS."""
+
+
+def lock_waits(pid):
+    """The emulator's threads that wait for a lock, and what would change if they got it.
+
+    Waiting Lua code never shows up here: it waits for events, with a timeout. Linux only.
+    """
+    waits = set()
+    for task in Path(f"/proc/{pid}/task").glob("*"):
+        try:
+            call = (task / "syscall").read_text().split()
+            switches = re.search(r"^voluntary_ctxt_switches:.*", (task / "status").read_text(), re.M)[0]
+        except (OSError, TypeError): continue
+        # futex(address, FUTEX_WAIT, value, no timeout), on x86-64 and ARM
+        if call[0] in ("202", "98") and int(call[2], 16) & 0x7f == 0 and int(call[4], 16) == 0:
+            waits.add((task.name, call[1], switches))
+    return waits
 
 
 class GitHub:
@@ -124,6 +141,7 @@ class Network:
             (home / "test").mkdir(parents=True)
             (home / ".settings").write_text(text)
             if what: self.prepare(id, what)
+            if what and what.startswith("pocket"): (home / "test/pocket").touch()  # the size of its screen
         (self.home(0) / "test/computers").write_text(" ".join(map(str, devices)))
         self.binary, self.process = binary, None
 
@@ -150,7 +168,22 @@ class Network:
             log = (self.dir / "emulator.log").read_text(errors="replace")
             raise EmulatorCrash(log[:1500])
 
+    def check_locked_up(self):
+        """Computers sometimes wait for each other forever inside the emulator's modem code.
+        Endless loops are not mistaken for it, the emulator stops those after 7 seconds."""
+        if not self.process: return
+        waits, end = lock_waits(self.process.pid), time.time() + 10
+        while waits and time.time() < end:
+            time.sleep(0.5)
+            waits &= lock_waits(self.process.pid)
+        if waits: raise EmulatorCrash("computers are locked up inside the emulator")
+
     def close(self):
+        try:
+            if isinstance(sys.exc_info()[1], AssertionError): self.check_locked_up()
+        finally: self.stop()
+
+    def stop(self):
         self.kill()
         self.github.server.shutdown()
         shutil.rmtree(self.dir, ignore_errors=True)

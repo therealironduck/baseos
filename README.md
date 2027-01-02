@@ -36,7 +36,7 @@ Unpaired computers are listed as `unpaired`. Until they are paired, they get no 
 
 ## Farms
 
-A farm computer switches one redstone signal. Everything about it can be set on its own screen or from the server: click `FARMS` there, then the farm. Changes show up on both at once.
+A farm computer switches one redstone signal. Everything about it can be set on its own screen, from the server or from a pocket computer: click `FARMS` there, then the farm. Changes show up everywhere at once.
 
 A new farm is switched off. Choose its output, then click `TURN ON`. After a restart or an update, it continues the way it was.
 
@@ -56,7 +56,7 @@ If a farm cannot reach its output, for example because the relay is gone, it sho
 
 With a rule, a farm runs only while AE2 is low on something. That needs one computer of the type `storage` with an ME Bridge from Advanced Peripherals, attached directly or by wired modem. The bridge needs power and a channel.
 
-Then click `Add item` on the farm or on the server and type a part of the item's name. A full ID such as `minecraft:bone` also works for items that are not in stock. Each item has two amounts: the farm starts below the first one and runs until the second one is reached. With several items, choose whether one low item is enough or all of them have to be low.
+Then click `Add item`, on any screen that shows the farm, and type a part of the item's name. A full ID such as `minecraft:bone` also works for items that are not in stock. Each item has two amounts: the farm starts below the first one and runs until the second one is reached. With several items, choose whether one low item is enough or all of them have to be low.
 
 The storage computer sends the amounts straight to the farms, so the rules keep working while the server is down. If a farm hears no amount for two minutes, it stops and the server raises an alert. `Stock unknown` changes that to staying as it was, or to running.
 
@@ -67,6 +67,14 @@ A `rollback` to a version from before stock rules ignores them: farms that are s
 If there are several storage computers, only the one with the lowest ID is used. To replace it, type `forget <id>` for the old one.
 
 The name and the update setting exist on every computer. Click it in the `DEVICES` list.
+
+## Pocket computers
+
+Install one as `pocket` and pair it like any other computer. It needs an ender modem to work everywhere, also in other dimensions.
+
+Its home screen shows whether everything is fine. `FARMS` lists all farms, those with problems first. Click one to turn it on or off and to change its settings.
+
+Every paired pocket computer can control every farm. If one gets lost, type `forget <id>` on the server, and it can no longer do anything. All commands go through the server, so nothing can be controlled from a pocket computer while the server is down. The farms themselves keep running.
 
 ## Missing computers
 
