@@ -15,6 +15,17 @@ wget run https://raw.githubusercontent.com/therealironduck/baseos/main/install.l
 
 It asks for the type (`server`, `farm`, `client` or `pocket`) and a name. To skip the questions, add them to the end: `... install.lua client "Mob farm"`. The server downloads from GitHub, all other devices from the server.
 
+### Several bases on one Minecraft server
+
+Every player can run their own BaseOS server. Nobody has to agree on anything: each one has a name and a port, and computers only listen to the server they belong to.
+
+- **Server:** the installer shows the servers it finds and suggests a free port, normally 4210. Press Enter to accept it, or type another number from 1 to 9999.
+- **Other devices:** if several servers answer, the installer lists them, the nearest one first. Type the number of yours. If only one answers, it is used without asking. To skip the question, add the server's name or ID: `... install.lua client "Mob farm" "My base"`.
+
+Run the installer again on a server to change its name or port. Its devices follow by themselves, as long as they already run a version that knows ports. Run it again on a device to move it to another server, then pair it there.
+
+If a server computer is lost for good, run the installer again on its devices to give them a new one.
+
 To turn an existing client into a farm, stop BaseOS on it with Ctrl+T and run the installer again with the type `farm`. It stays paired.
 
 ## Pairing

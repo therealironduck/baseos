@@ -5,13 +5,17 @@
 -- can talk to each other.
 --
 -- The messages used for updates (hello, manifest, file) must stay compatible:
--- old and new releases talk to each other during every rollout.
+-- old and new releases talk to each other during every rollout. So must `ping`, because
+-- the servers of other players may run any release.
 local auth = require("lib.auth")
 local M = {}
 
 local PROTOCOL = "baseos"
 local MAX_AGE = 60 * 1000
-M.SERVER = 4210
+M.DISCOVERY = 4209 -- all servers answer a `ping` here, see lib/servers.lua
+M.DEFAULT_PORT = 4210
+M.port = M.DEFAULT_PORT -- the server's channel
+local serverId -- the server this device belongs to, once it is known
 local counter, lastSent = 0, 0
 local started = os.epoch("utc")
 
@@ -25,6 +29,8 @@ function M.setKey(name, key)
 end
 
 function M.hasKey(name) return peers[name] ~= nil end
+
+function M.useServer(id, port) serverId, M.port = id, port end
 
 function M.channel(id) return 10000 + id % 50000 end
 
@@ -60,7 +66,11 @@ local function transmit(channel, message)
   end
 end
 
-function M.toServer(message) transmit(M.SERVER, M.seal(message, "server", "server")) end
+-- `server` tells other servers on the same channel that they are not meant.
+function M.toServer(message, channel)
+  message.server = serverId
+  transmit(channel or M.port, M.seal(message, "server", "server"))
+end
 
 function M.toDevice(id, message, unsigned)
   transmit(M.channel(id), M.seal(message, id, not unsigned and id or nil))
@@ -87,8 +97,12 @@ function M.decode(message, to, name)
   return message, "signed"
 end
 
+-- A valid signature counts more than the ID of the server, here and in fromServer(), so a
+-- server can move to another computer together with its keys.
 function M.fromDevice(raw)
-  return M.decode(raw, "server", type(raw) == "table" and raw.from or nil)
+  local message, trust = M.decode(raw, "server", type(raw) == "table" and raw.from or nil)
+  if message and trust ~= "signed" and message.server ~= nil and message.server ~= os.getComputerID() then return nil end
+  return message, trust
 end
 
 -- Called when the server uses the key of the pending code for the first time.
@@ -105,6 +119,7 @@ local function fromServer(raw)
     end
   end
   if trust == "bad" then return nil end
+  if trust == "none" and serverId and message.from ~= serverId then return nil end
   if trust == "none" and peers.server then
     -- All an unsigned message may do to a paired device is make it show a code.
     if message.t ~= "reply" or type(message.body) ~= "table" or message.body.paired ~= false then return nil end
@@ -124,19 +139,19 @@ function M.fromServer(raw)
 end
 
 -- Ask the server something and wait for its answer. Returns the answer, nil and how far
--- it can be trusted, or nil, reason on failure.
-function M.request(kind, body, timeout, tries)
+-- it can be trusted, or nil, reason on failure. `channel` is only needed for a `ping`.
+function M.request(kind, body, timeout, tries, channel)
   local own = M.channel(os.getComputerID())
   for _ = 1, tries or 1 do
     if M.open(own) == 0 then return nil, "no modem attached" end
     counter = counter + 1
     local id = ("%d-%d-%d"):format(os.getComputerID(), os.epoch("utc"), counter)
-    M.toServer({ t = kind, id = id, body = body })
+    M.toServer({ t = kind, id = id, body = body }, channel)
     local timer = os.startTimer(timeout or 3)
     while true do
-      local event, a, channel, _, raw = os.pullEvent()
+      local event, a, receiver, _, raw = os.pullEvent()
       if event == "timer" and a == timer then break end
-      if event == "modem_message" and channel == own then
+      if event == "modem_message" and receiver == own then
         local message, trust = M.fromServer(raw)
         if message and message.t == "reply" and message.id == id then
           os.cancelTimer(timer)

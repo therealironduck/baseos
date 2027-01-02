@@ -102,7 +102,7 @@ function M.run(server)
 
   local function drawLists(width, height, status)
     local state = rollout.state
-    ui.header("BASEOS SERVER", status.version:sub(1, 7) .. (status.trial and " testing" or ""))
+    ui.header(status.name or "BASEOS SERVER", "port " .. status.port .. "  " .. status.version:sub(1, 7) .. (status.trial and " testing" or ""))
     local activity = status.busy or (state.phase ~= "idle" and "Rollout: " .. state.phase) or "All systems ready"
     local problem = status.modems == 0
     if problem then activity = "No modem attached" end

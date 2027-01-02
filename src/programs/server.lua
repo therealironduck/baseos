@@ -17,6 +17,7 @@ local MAX_STRANGERS = 50
 local HELP = "update, rollback, pair <id> <code>, forget <id>, timeout <id> <seconds>, approve <id>, retry <id>"
 
 return function(ctx, device)
+  net.port = device.port or net.DEFAULT_PORT
   local dataDir = fs.combine(ctx.base, "data")
   local devicesFile = fs.combine(dataDir, "devices.tbl")
   local rolloutFile = fs.combine(dataDir, "rollout.tbl")
@@ -138,6 +139,13 @@ return function(ctx, device)
 
   local handlers = {}
 
+  local function identity()
+    return { id = os.getComputerID(), name = device.label, port = net.port }
+  end
+
+  -- Somebody is looking for servers, see lib/servers.lua.
+  function handlers.ping() return identity() end
+
   -- `trust` comes from net.decode, `paired` tells whether both sides have the same key.
   -- Only signed messages count. A correct proof is not enough, it could be a recording.
   function handlers.hello(id, body, trust, paired)
@@ -160,7 +168,7 @@ return function(ctx, device)
     if ctx.trial then update = nil end
     save()
     os.queueEvent("baseos_status")
-    return { update = update, paired = true }
+    return { update = update, paired = true, server = identity() }
   end
 
   function handlers.manifest(_, body)
@@ -196,7 +204,8 @@ return function(ctx, device)
     while true do
       local _, _, channel, _, raw = os.pullEvent("modem_message")
       local message, trust
-      if channel == net.SERVER then message, trust = net.fromDevice(raw) end
+      if channel == net.port or channel == net.DISCOVERY then message, trust = net.fromDevice(raw) end
+      if channel == net.DISCOVERY and message and message.t ~= "ping" then message = nil end
       local handler = message and handlers[message.t]
       if handler and type(message.body) == "table" then
         local id = message.from
@@ -377,6 +386,11 @@ return function(ctx, device)
     end
   end
 
+  local function listen()
+    net.open(net.DISCOVERY)
+    return net.open(net.port)
+  end
+
   -- When a rollout moves on, wake the devices instead of waiting for their next report.
   local function wake()
     local last
@@ -384,7 +398,7 @@ return function(ctx, device)
       local phase = rollout.state.phase
       if phase ~= last and not ctx.trial and phase ~= "server" and phase ~= "idle" then pokeDevices() end
       last = phase
-      modems = net.open(net.SERVER)
+      modems = listen()
       ctx.alive()
       sleep(1)
     end
@@ -392,7 +406,7 @@ return function(ctx, device)
 
   local console = {
     rollout = rollout, remote = remote, lines = lines,
-    status = function() return { version = ctx.version, trial = ctx.trial, busy = busy, modems = modems } end,
+    status = function() return { name = device.label, port = net.port, version = ctx.version, trial = ctx.trial, busy = busy, modems = modems } end,
     strangers = function()
       local found = {}
       for id, entry in pairs(strangers) do if not deviceKeys[id] then found[id] = entry end end
@@ -406,6 +420,6 @@ return function(ctx, device)
 
   ui.setup()
   log("info", "Server started. Type 'help' to see all commands")
-  modems = net.open(net.SERVER)
+  modems = listen()
   parallel.waitForAny(network, maintain, work, wake, function() Console.run(console) end)
 end

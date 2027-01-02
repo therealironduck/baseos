@@ -1,9 +1,11 @@
 -- Keeps a device connected to the server: reports its state and installs updates
 -- while the device's own program keeps running.
 local config = require("config")
+local files = require("lib.files")
 local net = require("lib.net")
 local pairing = require("lib.pairing")
 local releases = require("lib.releases")
+local servers = require("lib.servers")
 local sha1 = require("lib.sha1")
 local M = {}
 
@@ -74,8 +76,29 @@ local function waitForNextReport(seconds, status)
   end
 end
 
+-- Keeps what the server says about itself, so a new name or port arrives by itself.
+local function remember(ctx, device, info)
+  info = servers.check(info)
+  if not info then return end
+  net.useServer(info.id, info.port)
+  local old = device.server
+  if old and old.id == info.id and old.port == info.port and old.name == info.name then return end
+  device.server = info
+  files.saveTable(fs.combine(ctx.base, "device.tbl"), device)
+end
+
+-- Looks for the server on the shared channel, in case it has a new port. A paired device
+-- only accepts a signed answer, and others one from the server they were installed from.
+local function findServer(ctx, device)
+  if not (device.server or net.hasKey("server")) then return end
+  ctx.alive()
+  remember(ctx, device, (net.request("ping", {}, 2, 1, net.DISCOVERY)))
+end
+
 function M.run(ctx, device, status)
   pairing.load(ctx.base)
+  if device.server then net.useServer(device.server.id, device.server.port) end
+  local silent = 0
   while true do
     ctx.alive()
     local pause = config.hello_secs * (0.8 + math.random() * 0.4)
@@ -86,6 +109,14 @@ function M.run(ctx, device, status)
       proof = pairing.proof(), state = status.summary and status.summary(),
     }, 4, 1)
     status.connected, status.problem = answer ~= nil, err
+    if answer then
+      silent = 0
+      if trust == "signed" then remember(ctx, device, answer.server) end
+    else
+      -- Not every time, because all servers hear it.
+      if silent % 4 == 0 then findServer(ctx, device) end
+      silent = silent + 1
+    end
     if answer and answer.paired == false then
       -- The server can only check a code after hearing its proof, so show it after that.
       if pairing.proof() then status.code = pairing.code() else pairing.needCode() pause = 0 end

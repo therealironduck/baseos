@@ -96,12 +96,13 @@ class GitHub:
 
 
 class Network:
-    """Computer 0 is the server, the others are given as {id: 'program name'}."""
+    """Computer 0 is the server, the others are given as {id: 'program name'}. With None
+    instead, a computer stays empty until setup() is called."""
 
     def __init__(self, devices, settings=None):
         self.github = GitHub()
         self.dir = Path(tempfile.mkdtemp(prefix="baseos-test-"))
-        self.ids = [0, *devices]
+        self.ids = [0, *(id for id, what in devices.items() if what)]
         binary, rom = craftos()
         shutil.copytree(rom, self.dir / "rom")
         subprocess.run(["chmod", "-R", "u+w", self.dir / "rom"], check=True)
@@ -121,7 +122,7 @@ class Network:
             home = self.home(id)
             (home / "test").mkdir(parents=True)
             (home / ".settings").write_text(text)
-            (home / "test/install").write_text(f"wget run {self.github.url}/{REPO}/main/install.lua {what}")
+            if what: self.prepare(id, what)
         (self.home(0) / "test/computers").write_text(" ".join(map(str, devices)))
         self.binary, self.process = binary, None
 
@@ -131,6 +132,8 @@ class Network:
         self.process = subprocess.Popen(
             [self.binary, "--headless", "--rom", self.dir / "rom", "-d", self.dir / "data"],
             stdout=subprocess.DEVNULL, stderr=self.output, start_new_session=True,
+            # Many emulators at once use up the sound server's connections and then crash.
+            env={**os.environ, "SDL_AUDIODRIVER": "dummy"},
             preexec_fn=die_with_parent)
 
     def kill(self):
@@ -168,7 +171,21 @@ class Network:
                 time.sleep(0.05)
         raise AssertionError(f"computer {id} did not answer")
 
-    def type(self, text): self.lua(0, f"testType({json.dumps(text)})")
+    def type(self, text, id=0): self.lua(id, f"testType({json.dumps(text)})")
+
+    def prepare(self, id, arguments):
+        (self.home(id) / "test/install").write_text(f"wget run {self.github.url}/{REPO}/main/install.lua {arguments}")
+
+    def setup(self, id, arguments):
+        """Runs the installer on a computer, also if it already has BaseOS."""
+        self.prepare(id, arguments)
+        (self.home(id) / "startup.lua").unlink(missing_ok=True)
+        self.lua(id, "_G.testReboot = true")
+
+    def device(self, id):
+        """What a computer knows about itself and its server."""
+        try: return (self.home(id) / "baseos/device.tbl").read_text()
+        except FileNotFoundError: return ""
 
     def click(self, id, text, timeout=10):
         """Clicks the first line of a screen that starts with this text, or else contains it."""

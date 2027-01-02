@@ -133,6 +133,7 @@ local function poll()
       file.close()
       if fs.exists("/test/out") then fs.delete("/test/out") end
       fs.move("/test/out.tmp", "/test/out")
+      if _G.testReboot then os.reboot() end
     end
     -- Not sleep(): a test may send a terminate event, which must not stop this agent.
     local timer = os.startTimer(0.1)

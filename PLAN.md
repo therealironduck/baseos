@@ -8,7 +8,7 @@ Step 1 is built and confirmed in ATM10: installer, boot loader, updater with rol
 
 Step 2 is built: pairing, signed messages and health checks came with #6, and the release after it refuses unsigned messages. The user has not yet confirmed any of it in-game: run `update`, then pair every computer until the server lists none as `unpaired`.
 
-Step 3 is fully designed, see below, and no open questions are left. Work happens on the branch `feat/farm-client`. Pull request 1 is built there and its emulator tests pass, but nothing of it has been tried in-game or in the test bench. Next: merge it, then pull request 2. The in-game checks above do not block building it, but should be done before real farms rely on it.
+Step 3 is fully designed, see below. Pull request 1 is merged (#8), but nothing of it has been tried in-game or in the test bench. Several servers next to each other are built on the branch `feat/server-selection`, tested in the emulator only. Next: pull request 2. The in-game checks above do not block building it, but should be done before real farms rely on it.
 
 To settle before pull request 2: amounts go through the server, so a farm with a stock rule stops 2 minutes after the server goes down, unless it is set to run on. CLAUDE.md wants clients to keep working for a day without the server.
 
@@ -21,6 +21,14 @@ To settle before pull request 2: amounts go through the server, so a farm with a
 - **Releases from before signing** cannot show a code, so the server offers them the current version without registering them. This can be removed once no such computer is left.
 - **Trial:** a release whose signatures are not accepted fails its trial, on the server and on devices.
 - **Speed:** in the emulator, about 0.9 ms to check a report and sign the answer, so 300 devices use about 2% of the server's time.
+
+## How several servers live side by side
+
+- **Port:** the channel a server listens on, 4210 by default. It only keeps traffic apart; two servers on the same port also work.
+- **Finding servers:** every server answers an unsigned `ping` on channel 4209 with its ID, name and port. The installer uses it for the list of servers and to suggest a free port.
+- **Belonging:** a device stores its server (`server` in `device.tbl`) and names it in every message. Other servers ignore it, and it ignores unsigned messages from other servers. A valid signature counts more than the ID.
+- **Changes:** every signed answer to `hello` contains the server's name and port. If the server is silent, the device looks for it with a `ping`, so it also finds a new port.
+- **Earlier releases** always use port 4210. Devices learn their server from the first signed answer after the update.
 
 ## Next: step 3, generic farm client and pocket control
 
@@ -105,7 +113,7 @@ The order is a proposal.
 
 ## Setting up another computer
 
-- Clone the repository and check out `feat/farm-client`. Needed for tests and the bench: Python, `just`, tmux, and CraftOS-PC or Nix to fetch it, see README.md.
+- Clone the repository and check out the branch named above. Needed for tests and the bench: Python, `just`, tmux, and CraftOS-PC or Nix to fetch it, see README.md.
 - The test bench's computers and their pairings exist only on the computer they were created on. `just run` starts a fresh bench and replaces one that is already running, so check with `tmux has-session -t =baseos-bench` first.
 
 ## Small things noticed along the way
