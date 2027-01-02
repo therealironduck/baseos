@@ -74,7 +74,32 @@ Install one as `pocket` and pair it like any other computer. It needs an ender m
 
 Its home screen shows whether everything is fine. `FARMS` lists all farms, those with problems first. Click one to turn it on or off and to change its settings.
 
-Every paired pocket computer can control every farm. If one gets lost, type `forget <id>` on the server, and it can no longer do anything. All commands go through the server, so nothing can be controlled from a pocket computer while the server is down. The farms themselves keep running.
+What it may change depends on the player it belongs to, see below. If one gets lost, type `forget <id>` on the server, and it can no longer do anything. All commands go through the server, so nothing can be controlled from a pocket computer while the server is down. The farms themselves keep running.
+
+## Players and access
+
+At first, everybody can use the server's screen, and every paired pocket computer can control every farm. To change that, click `ACCESS` on the server, choose an admin password and enter your Minecraft name. You are then the first admin. From then on:
+
+- **The server's screen is locked.** It still shows all computers and farms, but everything else needs the password: type it and press Enter. It locks again after five minutes without input, after a restart, or when you click `LOCK`. While it is locked, Ctrl+T does nothing.
+- **Pocket computers need a player.** `ACCESS` lists those without one. Until you choose a player, they only show the state of the base.
+
+Admins may do everything. Other players need a role, in one room or in all of them, and if you like only for some time. Click a player in `ACCESS` and then `Add role`. These roles exist at first, and you can change them or add your own:
+
+| Role | Enter rooms | Switch farms | Change settings |
+|---|---|---|---|
+| Guest | yes | | |
+| Member | yes | yes | |
+| Builder | yes | yes | yes |
+
+Nothing uses `Enter rooms` yet, doors follow later. Players with several roles may do everything that one of them allows.
+
+Add rooms in `ACCESS` as well. To put a farm into one, open the farm on the server and choose its `Room`. Farms without a room are only open to players whose role counts for all rooms.
+
+Farm computers are not locked yet, so whoever stands in front of one can still use it.
+
+**Forgotten password:** in the folder of your Minecraft world, delete `computercraft/computer/<id of the server>/baseos/data/access.tbl` and restart the server computer. This also removes all players, roles and rooms. Do the same if the server says that this file is damaged, or restore it from a backup.
+
+A `rollback` to a version from before players ignores all of this until you update again.
 
 ## Missing computers
 

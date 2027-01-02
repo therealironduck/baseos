@@ -7,9 +7,11 @@ local net = require("lib.net")
 local releases = require("lib.releases")
 local sha1 = require("lib.sha1")
 local ui = require("lib.ui")
+local Access = require("server.access")
 local Console = require("server.console")
 local Health = require("server.health")
 local overview = require("server.overview")
+local Pages = require("server.pages")
 local Relay = require("server.relay")
 local Rollout = require("server.rollout")
 local Stock = require("server.stock")
@@ -77,6 +79,9 @@ return function(ctx, device)
     path = fs.combine(dataDir, "stock.tbl"), now = rollout.now, devices = rollout.devices, keys = deviceKeys,
   })
 
+  local access = Access.new({ path = fs.combine(dataDir, "access.tbl"), now = rollout.now, log = log })
+  local pages = Pages.new({ access = access, devices = rollout.devices, now = rollout.now })
+
   local function sendTo(id, message) if deviceKeys[id] then net.toDevice(id, message) end end
   local viewer = Viewer.new({
     now = rollout.now, send = sendTo,
@@ -85,8 +90,9 @@ return function(ctx, device)
       local entry = rollout.devices[id]
       return entry and rollout:isOnline(entry) and "Does not answer. It may need an update" or "Not reachable"
     end,
+    extra = function(id) return pages:deviceFields(id) end,
   })
-  local relay = Relay.new({ now = rollout.now, send = sendTo, devices = rollout.devices })
+  local relay = Relay.new({ now = rollout.now, send = sendTo, devices = rollout.devices, access = access })
 
   -- Computers that sent something without a valid signature. Kept apart from the registry
   -- and only for a short time, because anybody can send such messages.
@@ -207,7 +213,11 @@ return function(ctx, device)
   function handlers.overview(id, _, trust)
     if trust ~= "signed" then error("not paired", 0) end
     relay:check(id)
-    return { farms = overview.farms(rollout), status = overview.status(rollout) }
+    local player = access:owner(id)
+    return {
+      farms = overview.farms(rollout), status = overview.status(rollout),
+      player = player and player.name, needsPlayer = access:isActive() and not player,
+    }
   end
 
   function handlers.relay(id, body, trust)
@@ -367,7 +377,8 @@ return function(ctx, device)
     setKey(id, key)
     dismiss(id)
     net.toDevice(id, { t = "poke" })
-    return (stranger.label or "Computer") .. " (#" .. id .. ") is paired"
+    local hint = stranger.program == "pocket" and access:isActive() and ". Choose its player in ACCESS" or ""
+    return (stranger.label or "Computer") .. " (#" .. id .. ") is paired" .. hint
   end
 
   function commands.forget(id)
@@ -377,6 +388,7 @@ return function(ctx, device)
     setKey(id, nil)
     dismiss(id)
     stock:renew()
+    access:forget(id)
     return "Forgot " .. name
   end
 
@@ -434,7 +446,8 @@ return function(ctx, device)
   end
 
   local console = {
-    rollout = rollout, viewer = viewer, lines = lines,
+    rollout = rollout, viewer = viewer, pages = pages, access = access, lines = lines,
+    wrongPassword = function() log("alert", "Wrong admin password") end,
     status = function() return { name = device.label, port = net.port, version = ctx.version, trial = ctx.trial, busy = busy, modems = modems } end,
     strangers = function()
       local found = {}

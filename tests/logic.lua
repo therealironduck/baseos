@@ -306,6 +306,59 @@ net.setGroupKey(nil)
 assert(not net.fromGroup(grouped(), "stock"))
 os.epoch = realEpoch
 
+-- Players, roles and rooms.
+local Access = module("server/access.lua")
+local time, notes = 1000, {}
+local function openAccess()
+  return Access.new({ path = "/access.tbl", now = function() return time end, log = function(_, line) notes[#notes + 1] = line end })
+end
+local access = openAccess()
+assert(not access:hasPassword() and not access:isActive() and access:pocketRights(3, 1) == nil, "nothing is restricted at first")
+access:setPassword("secret")
+assert(access:checkPassword("secret") and not access:checkPassword("Secret") and not access:checkPassword(""))
+local _, duck = access:add("players", "Duck")
+local _, friend = access:add("players", "Friend")
+local _, cellar = access:add("rooms", "Cellar")
+assert(access:add("players", "duck") and access:add("players", "two words") and not access:rename("players", duck, "DUCK"))
+assert(not access:isActive())
+access:setAdmin(duck, true)
+access:give(3, duck) access:give(4, friend) access:place(1, cellar)
+assert(access:setAdmin(duck, false) and access:remove("players", duck), "the last admin has to stay")
+local function may(pocket, device)
+  local rights, text = access:pocketRights(pocket, device), ""
+  for _, right in ipairs(Access.RIGHTS) do text = text .. (rights[right[1]] and right[1]:sub(1, 2) or "-") end
+  return text
+end
+assert(may(3, 1) == "enswse" and may(3, 2) == "enswse" and may(4, 1) == "---" and may(5, 1) == "---")
+local grants = access.data.players[friend].grants
+grants[1] = { role = "r2" }
+assert(may(4, 1) == "---", "a grant without a room allows nothing")
+grants[1].room = cellar
+assert(may(4, 1) == "ensw-" and may(4, 2) == "---", "a grant counts for its room only")
+grants[2] = { role = "r1", room = Access.ALL, expires = 2000 }
+assert(may(4, 1) == "ensw-" and may(4, 2) == "en--", "grants add up")
+time = 2000
+assert(may(4, 2) == "---", "a grant ends in time")
+access:save()
+access = openAccess()
+grants = access.data.players[friend].grants
+assert(may(4, 1) == "ensw-" and access:checkPassword("secret"), "everything survives a restart")
+access:remove("roles", "r1")
+assert(#grants == 1 and grants[1].role == "r2")
+access:remove("rooms", cellar)
+assert(#grants == 0 and next(access.data.places) == nil)
+access:remove("players", friend)
+assert(may(4, 1) == "---" and not access:owner(4))
+access:forget(3)
+assert(may(3, 1) == "---")
+local broken = fs.open("/access.tbl", "w") broken.write("{ players = ") broken.close()
+access = openAccess()
+assert(access:hasPassword() and not access:checkPassword("") and may(3, 1) == "---", "a damaged file must not open everything")
+fs.delete("/access.tbl")
+assert(not openAccess():isActive())
+local hidden = { kind = "secret", value = "secret" }
+assert(fields.show(hidden) == "change" and not fields.check(hidden, "abc") and fields.check(hidden, " a b ") == " a b ")
+
 local out = {}
 local mac = sha256.hmac("secret")
 for _, size in ipairs({ 0, 1, 55, 56, 63, 64, 65, 119, 120, 1000, 20000 }) do

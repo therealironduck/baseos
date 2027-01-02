@@ -9,13 +9,31 @@ M.__index = M
 -- `options` are those of lib/remote.lua, plus
 --   name(id)    what to call the device
 --   silent(id)  why it does not answer
+--   extra(id)   optional: more settings, which are not stored on the device. Each one has a
+--               set(value) that may return a problem
 function M.new(options)
   return setmetatable({ options = options, remote = Remote.new(options), areas = {} }, M)
 end
 
 function M:open(id)
   self.remote:open(id)
-  self.panel = Panel.new(function(key, value) return self.remote:set(key, value) end)
+  self.panel = Panel.new(function(key, value)
+    for _, field in ipairs(self:extra()) do if field.id == key then return field.set(value) end end
+    return self.remote:set(key, value)
+  end)
+end
+
+function M:extra() return self.options.extra and self.options.extra(self.remote.id) or {} end
+
+-- What the device said, with everything that is known about it here.
+function M:describe()
+  local description, fields = {}, {}
+  for key, value in pairs(self.remote.description) do description[key] = value end
+  for _, list in ipairs({ description.fields or {}, self:extra() }) do
+    for _, field in ipairs(list) do fields[#fields + 1] = field end
+  end
+  description.fields, description.rights = fields, self.remote.rights
+  return description
 end
 
 function M:close()
@@ -47,7 +65,9 @@ function M:draw(height)
   if state == "loading" then return message("Connecting...", "accent") end
   if state == "silent" then return message(self.options.silent(remote.id), "warn") end
   -- During a rollout, a device may describe itself in a way this release does not know.
-  local ok, err = pcall(panel.draw, panel, remote.description, 1, top, width, height - top + 1, remote.notice)
+  local ok, err = pcall(function()
+    panel:draw(self:describe(), 1, top, width, height - top + 1, remote.notice)
+  end)
   if not ok then message("Cannot be shown: " .. tostring(err), "bad") end
 end
 

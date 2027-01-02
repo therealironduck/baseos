@@ -81,6 +81,9 @@ return function(ctx, device)
   local function homeRows(width)
     local rows = {}
     if base then ui.notice(rows, { { ui.DOT .. " " .. base.status.text, base.status.color } }, width) end
+    if base and base.needsPlayer then
+      ui.notice(rows, { { "Belongs to nobody yet. An admin chooses the player on the server", "warn" } }, width)
+    end
     local notes = (app.link.code or app.link.activity or ctx.failed or not base) and app:notes() or {}
     -- The normal report may not have noticed yet that the server is gone.
     if #notes == 0 and not base then
@@ -91,7 +94,8 @@ return function(ctx, device)
     for _, farm in ipairs(base and base.farms or {}) do if farm.color == "good" then running = running + 1 end end
     tile(rows, "FARMS", base and tostring(#base.farms) or "", base and running .. " running" or "Not reachable",
       function() go("farms") end)
-    tile(rows, "THIS COMPUTER", "", "Name and updates", function() go("self") end)
+    local owner = base and type(base.player) == "string" and "Belongs to " .. base.player
+    tile(rows, "THIS COMPUTER", "", owner or "Name and updates", function() go("self") end)
     return rows
   end
 

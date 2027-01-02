@@ -43,6 +43,14 @@ function M.deriveKey(id, code)
   return key
 end
 
+-- What to store instead of a password. `salt` is any random key.
+function M.hashPassword(salt, password)
+  local mac = sha256.hmac(salt)
+  local hash = mac(password)
+  for _ = 1, STRETCH do hash = mac(hash) end
+  return hash
+end
+
 -- The hashes of long texts are remembered, because the server sends the same pieces of
 -- a release to every device.
 local digests, digestCount = {}, 0
