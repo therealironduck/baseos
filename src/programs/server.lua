@@ -1,5 +1,4 @@
 -- The main server: hands out releases, runs rollouts and shows the console.
-local strings = require("cc.strings")
 local auth = require("lib.auth")
 local config = require("config")
 local files = require("lib.files")
@@ -8,7 +7,9 @@ local net = require("lib.net")
 local releases = require("lib.releases")
 local sha1 = require("lib.sha1")
 local ui = require("lib.ui")
+local Console = require("server.console")
 local Health = require("server.health")
+local Remote = require("server.remote")
 local Rollout = require("server.rollout")
 
 local CHUNK = 16 * 1024
@@ -68,6 +69,11 @@ return function(ctx, device)
     isPaired = function(id) return deviceKeys[id] ~= nil end,
   })
 
+  local remote = Remote.new({
+    now = rollout.now,
+    send = function(id, message) if deviceKeys[id] then net.toDevice(id, message) end end,
+  })
+
   -- Computers that sent something without a valid signature. Kept apart from the registry
   -- and only for a short time, because anybody can send such messages.
   local strangers, strangerCount = {}, 0
@@ -110,6 +116,24 @@ return function(ctx, device)
     lastSave = os.epoch("utc")
   end
 
+  -- What a device says about itself, for the lists. Problems go to the log once.
+  local function noteState(id, state)
+    local entry = rollout.devices[id]
+    local clean = {}
+    for _, name in ipairs({ "text", "color", "reason", "alert" }) do
+      local value = type(state) == "table" and state[name]
+      if type(value) == "string" then clean[name] = value:gsub("%c", " "):sub(1, 200) end
+    end
+    entry.state = clean
+    local farm = type(state) == "table" and state.farm == true or nil
+    if entry.farm ~= farm then entry.farm, rollout.dirty = farm, true end
+    if entry.alert ~= clean.alert then
+      if clean.alert then log("alert", rollout:name(id) .. ": " .. clean.alert)
+      else log("info", rollout:name(id) .. " works again") end
+      entry.alert, rollout.dirty = clean.alert, true
+    end
+  end
+
   -- Requests from devices -------------------------------------------------
 
   local handlers = {}
@@ -132,6 +156,7 @@ return function(ctx, device)
     end
     dismiss(id)
     local update = rollout:hello(id, body)
+    noteState(id, body.state)
     if ctx.trial then update = nil end
     save()
     os.queueEvent("baseos_status")
@@ -144,6 +169,13 @@ return function(ctx, device)
       and releases.manifest(ctx.releases, version)
     if not manifest then error("the server does not have this version", 0) end
     return manifest
+  end
+
+  -- The description of a device whose settings are open, see lib/panel.lua.
+  function handlers.panel(id, body, trust)
+    if trust ~= "signed" then return end
+    remote:receive(id, body)
+    os.queueEvent("baseos_status")
   end
 
   local cachedKey, cachedData
@@ -165,17 +197,20 @@ return function(ctx, device)
       local _, _, channel, _, raw = os.pullEvent("modem_message")
       local message, trust
       if channel == net.SERVER then message, trust = net.fromDevice(raw) end
-      local handler = message and message.id and handlers[message.t]
+      local handler = message and handlers[message.t]
       if handler and type(message.body) == "table" then
         local id = message.from
         -- Right after pairing, a device waits for a signed answer before it uses its new key.
         local paired = trust == "signed"
           or deviceKeys[id] ~= nil and message.body.proof == auth.proof(deviceKeys[id], id)
         local ok, result = pcall(handler, id, message.body, trust, paired)
-        net.toDevice(id, {
-          t = "reply", id = message.id,
-          body = ok and result or nil, err = not ok and tostring(result) or nil,
-        }, not paired)
+        -- Messages without an ID expect no answer.
+        if message.id then
+          net.toDevice(id, {
+            t = "reply", id = message.id,
+            body = ok and result or nil, err = not ok and tostring(result) or nil,
+          }, not paired)
+        end
       end
     end
   end
@@ -355,103 +390,22 @@ return function(ctx, device)
     end
   end
 
-  -- Console ---------------------------------------------------------------
-
-  local input = ""
-
-  local function draw()
-    local width, height = term.getSize()
-    local state = rollout.state
-    term.setCursorBlink(false)
-    ui.header("BASEOS SERVER", ctx.version:sub(1, 7) .. (ctx.trial and " testing" or ""))
-    local activity = busy or (state.phase ~= "idle" and "Rollout: " .. state.phase) or "All systems ready"
-    if modems == 0 then activity = "No modem attached" end
-    local problem = modems == 0
-    if state.problem and not busy and state.phase == "idle" and not problem then
-      activity, problem = state.problem, true
-    end
-    ui.text(2, 2, activity, problem and ui.color.bad or ui.color.accent, nil, width - 1)
-
-    local ids, entries, total, unpaired = {}, {}, 0, 0
-    for id, entry in pairs(rollout.devices) do entries[id], total = entry, total + 1 end
-    for id, entry in pairs(strangers) do
-      if not deviceKeys[id] then entries[id], unpaired = entry, unpaired + 1 end
-    end
-    for id in pairs(entries) do ids[#ids + 1] = id end
-    local function describe(id)
-      if entries[id] == strangers[id] then return "unpaired", "warn" end
-      return rollout:describe(entries[id])
-    end
-    -- Devices that need attention come first.
-    local rank = { failed = 1, missing = 2, ["approve?"] = 3, unpaired = 4, testing = 5, outdated = 6, offline = 7, ok = 8 }
-    table.sort(ids, function(a, b)
-      local ra = rank[describe(a)]
-      local rb = rank[describe(b)]
-      if ra ~= rb then return ra < rb end
-      return a < b
-    end)
-    local logRows = 5
-    local listRows = height - 4 - logRows
-    ui.text(2, 3, ("Devices: %d online, %d total"):format(rollout:onlineCount(), total)
-      .. (unpaired > 0 and (", %d to pair"):format(unpaired) or ""), ui.color.dim, nil, width - 1)
-    for row = 1, listRows do
-      local id = ids[row]
-      local y = 3 + row
-      if not id then
-        ui.text(1, y, "", nil, nil, width)
-      elseif row == listRows and #ids > listRows then
-        ui.text(1, y, " ... and " .. (#ids - row + 1) .. " more", ui.color.dim, nil, width)
-      else
-        local entry = entries[id]
-        local status, color = describe(id)
-        ui.text(1, y, (" %-4d %s"):format(id, entry.label or entry.program or "?"), nil, nil, width - 18)
-        ui.text(width - 17, y, (entry.version or "?"):sub(1, 7), ui.color.dim, nil, 9)
-        ui.text(width - 8, y, status, ui.color[color], nil, 9)
-      end
-    end
-    local rows = {}
-    for index = math.max(1, #lines - logRows + 1), #lines do
-      local color = lines[index].level == "alert" and ui.color.bad or ui.color.dim
-      for _, part in ipairs(strings.wrap(lines[index].text, width - 2)) do
-        rows[#rows + 1] = { text = part, color = color }
-      end
-    end
-    for row = 1, logRows do
-      local line = rows[#rows - logRows + row]
-      ui.text(1, height - 1 - logRows + row, line and " " .. line.text or "", line and line.color, nil, width)
-    end
-    local visible = input:sub(-(width - 4))
-    ui.text(1, height, " > " .. visible, ui.color.text, ui.color.panel, width)
-    term.setCursorPos(4 + #visible, height)
-    term.setCursorBlink(true)
-  end
-
-  local function console()
-    local previous = ""
-    while true do
-      draw()
-      local timer = os.startTimer(1)
-      while true do
-        local event, a = os.pullEvent()
-        if event == "timer" and a == timer or event == "baseos_status" or event == "term_resize" then break end
-        if event == "char" or event == "paste" then input = input .. a break end
-        if event == "key" then
-          if a == keys.backspace then input = input:sub(1, -2) break end
-          if a == keys.up then input = previous break end
-          if a == keys.enter or a == keys.numPadEnter then
-            if input ~= "" then
-              jobs[#jobs + 1], previous, input = input, input, ""
-              os.queueEvent("baseos_job")
-            end
-            break
-          end
-        end
-      end
-    end
-  end
+  local console = {
+    rollout = rollout, remote = remote, lines = lines,
+    status = function() return { version = ctx.version, trial = ctx.trial, busy = busy, modems = modems } end,
+    strangers = function()
+      local found = {}
+      for id, entry in pairs(strangers) do if not deviceKeys[id] then found[id] = entry end end
+      return found
+    end,
+    submit = function(text)
+      jobs[#jobs + 1] = text
+      os.queueEvent("baseos_job")
+    end,
+  }
 
   ui.setup()
   log("info", "Server started. Type 'help' to see all commands")
   modems = net.open(net.SERVER)
-  parallel.waitForAny(network, maintain, work, wake, console)
+  parallel.waitForAny(network, maintain, work, wake, function() Console.run(console) end)
 end

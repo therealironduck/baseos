@@ -94,7 +94,7 @@ end
 -- Called when the server uses the key of the pending code for the first time.
 function M.onPaired() end
 
-function M.fromServer(raw)
+local function fromServer(raw)
   local own = os.getComputerID()
   local message, trust = M.decode(raw, own, "server")
   if message and message.mac and trust ~= "signed" and peers.pending then
@@ -111,6 +111,16 @@ function M.fromServer(raw)
     return { t = "reply", id = message.id, body = { paired = false } }, trust
   end
   return message, trust
+end
+
+-- Several parts of a program may look at the same message. Only the first one would
+-- accept it, because it looks repeated to the others, so they all get the same answer.
+local lastRaw, lastMessage, lastTrust
+function M.fromServer(raw)
+  if type(raw) ~= "table" or raw ~= lastRaw then
+    lastRaw, lastMessage, lastTrust = raw, fromServer(raw)
+  end
+  return lastMessage, lastTrust
 end
 
 -- Ask the server something and wait for its answer. Returns the answer, nil and how far

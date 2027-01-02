@@ -57,12 +57,16 @@ local function update(ctx, version, status)
   status.activity = nil
 end
 
-local function waitForNextReport(seconds)
+-- `status.changed` is set when there is news, possibly while the last report was still
+-- being sent.
+local function waitForNextReport(seconds, status)
+  if status.changed and status.connected then return end
   local timer = os.startTimer(seconds)
   local own = net.channel(os.getComputerID())
   while true do
     local event, a, channel, _, raw = os.pullEvent()
     if event == "timer" and a == timer then return end
+    if event == "baseos_report" and status.connected then os.cancelTimer(timer) return end
     if event == "modem_message" and channel == own then
       local message = net.fromServer(raw)
       if message and message.t == "poke" then os.cancelTimer(timer) return end
@@ -75,10 +79,11 @@ function M.run(ctx, device, status)
   while true do
     ctx.alive()
     local pause = config.hello_secs * (0.8 + math.random() * 0.4)
+    status.changed = false
     local answer, err, trust = net.request("hello", {
       program = device.program, label = device.label, updates = device.updates,
       version = ctx.version, trial = ctx.trial, failed = ctx.failed, loader = ctx.loader,
-      proof = pairing.proof(),
+      proof = pairing.proof(), state = status.summary and status.summary(),
     }, 4, 1)
     status.connected, status.problem = answer ~= nil, err
     if answer and answer.paired == false then
@@ -111,7 +116,7 @@ function M.run(ctx, device, status)
       pause = 1
     end
     os.queueEvent("baseos_status")
-    waitForNextReport(pause)
+    waitForNextReport(pause, status)
   end
 end
 

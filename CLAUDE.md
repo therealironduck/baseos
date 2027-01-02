@@ -17,6 +17,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - Control and monitor everything from anywhere: pocket computer, monitors and smart glasses (the AR goggles).
 - A server room with the main server and displays for production, errors and throughput.
 - One client computer per farm or function (farm, door, alarm, notification monitor, storage, ...). Each client manages its own job.
+- After a client is installed and paired, everything about it can be controlled from the main server or a pocket computer. No functions or screens that exist only on the client.
 - Scale to several hundred computers without having to visit them for maintenance.
 
 ## Constraints
@@ -24,6 +25,7 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 - Unmodified ATM10 pack: no extra mods, and nothing players must install.
 - The user owns the Minecraft server, so server-side config changes are allowed. Use them where they help, and list each one in README.md with file, setting, value and reason.
 - Must run on CC:Tweaked. Plain Lua by default.
+- Only advanced computers, pocket computers and monitors are supported.
 - No web dashboard, Discord integration or other interface outside the game.
 - The GitHub repository will be public. Never commit secrets, keys or PINs.
 - Assume ender modems, AE2 and access to all dimensions from the start. About 80-90% of the system is in one dimension.
@@ -93,9 +95,10 @@ Status: version one (installer, boot loader, updater, tests) works. The user con
 
 - `install.lua`: installer, run with `wget`. It loads some modules from `src/lib` directly from GitHub.
 - `src/boot.lua`: boot loader, installed as `/startup.lua`. **Updates never replace it**, so a change reaches existing computers only by reinstalling. Change it only when unavoidable.
-- `src/main.lua` starts `src/programs/<program>.lua` (`server`, `client`, `pocket`). New farm programs go there.
+- `src/main.lua` starts `src/programs/<program>.lua` (`server`, `farm`, `client`, `pocket`). New farm programs go there.
+- `src/lib/app.lua`: base of every device program, its settings are data. `src/lib/farm.lua`: base of farms. `src/lib/panel.lua`: shows and changes settings, on the device and on the server.
 - `src/lib/net.lua`: all messages, signed with keys from `src/lib/auth.lua`. `src/lib/pairing.lua`: a device's key and code. `src/server/health.lua`: missing devices.
-- `src/lib/link.lua`: device side of reporting and updating. `src/server/rollout.lua`: rollout decisions, without any I/O.
+- `src/lib/link.lua`: device side of reporting and updating. `src/server/rollout.lua`: rollout decisions, without any I/O. `src/server/console.lua`: the server's screen. `src/server/remote.lua`: settings of another device.
 - A release is the `src` folder of one commit. Git's own file hashes verify it, so there is no build step or version file.
 - The messages `hello`, `manifest` and `file` must stay compatible, because old and new releases talk to each other during a rollout.
 - On a device, everything lives in `/baseos`: `releases/<commit>`, `boot.tbl` (boot state), `device.tbl` (program, name), `data/` (survives updates).

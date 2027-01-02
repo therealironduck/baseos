@@ -6,7 +6,7 @@ default:
 test filter="":
     @tests/run.sh {{ filter }}
 
-# Starts a fresh test bench in tmux: a server, two clients and a pocket computer
+# Starts a fresh test bench in tmux: a server, a farm, a client and a pocket computer
 run:
     @tests/with-craftos.sh python3 bench/bench.py start
 

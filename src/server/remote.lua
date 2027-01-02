@@ -1,0 +1,61 @@
+-- Shows and changes one device from elsewhere. The device keeps the only real copy of its
+-- settings, so this asks for its description and sends wishes, which it may refuse.
+local M = {}
+M.__index = M
+
+local ASK_MS = 3000      -- how often to ask, which also keeps the device telling about changes
+local SILENT_MS = 7000   -- without an answer for this long, the device is not reachable
+local ANSWER_MS = 4000   -- how long a change may take
+
+-- send(id, message) has to sign the message for that device.
+function M.new(options)
+  return setmetatable({ now = options.now, send = options.send, count = 0 }, M)
+end
+
+function M:open(id)
+  self.id, self.description, self.pending, self.notice = id, nil, nil, nil
+  self.opened, self.heard = self.now(), nil
+  self:ask()
+end
+
+function M:close() self.id, self.description, self.pending, self.notice = nil, nil, nil, nil end
+
+function M:ask()
+  self.asked = self.now()
+  self.send(self.id, { t = "watch" })
+end
+
+function M:tick()
+  if not self.id then return end
+  local now = self.now()
+  if now - self.asked >= ASK_MS then self:ask() end
+  if self.pending and now - self.pending.at > ANSWER_MS then
+    self.pending, self.notice = nil, "No answer. Check whether the change arrived"
+  end
+end
+
+-- "loading", "ready" or "silent"
+function M:state()
+  local now = self.now()
+  if self.heard and now - self.heard <= SILENT_MS then return "ready" end
+  return not self.heard and now - self.opened <= ANSWER_MS and "loading" or "silent"
+end
+
+function M:set(key, value)
+  -- Never kept for later: a device that is gone must not change when it returns.
+  if self:state() ~= "ready" then return "Not reachable, nothing was changed" end
+  self.count = self.count + 1
+  self.notice, self.pending = nil, { id = self.count, at = self.now() }
+  self.send(self.id, { t = "set", body = { id = self.count, key = key, value = value } })
+end
+
+function M:receive(id, body)
+  if id ~= self.id or type(body.panel) ~= "table" then return end
+  self.description, self.heard = body.panel, self.now()
+  local answer = body.answer
+  if type(answer) == "table" and self.pending and answer.id == self.pending.id then
+    self.pending, self.notice = nil, answer.problem and tostring(answer.problem) or nil
+  end
+end
+
+return M
