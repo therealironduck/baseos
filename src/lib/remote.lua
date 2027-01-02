@@ -13,7 +13,7 @@ function M.new(options)
 end
 
 function M:open(id)
-  self.id, self.description, self.pending, self.notice = id, nil, nil, nil
+  self.id, self.description, self.rights, self.pending, self.notice = id, nil, nil, nil, nil
   self.opened, self.heard = self.now(), nil
   self:ask()
 end
@@ -55,9 +55,13 @@ function M:set(key, value)
   self.send(self.id, { t = "set", body = { id = self.pending.id, key = key, value = value } })
 end
 
+-- The server refuses a change with an answer alone, without a description.
 function M:receive(id, body)
-  if id ~= self.id or type(body.panel) ~= "table" then return end
-  self.description, self.heard = body.panel, self.now()
+  if id ~= self.id then return end
+  if type(body.panel) == "table" then
+    self.description, self.heard = body.panel, self.now()
+    self.rights = type(body.rights) == "table" and body.rights or nil
+  end
   local answer = body.answer
   if type(answer) == "table" and self.pending and answer.id == self.pending.id then
     self.pending, self.notice = nil, answer.problem and tostring(answer.problem) or nil

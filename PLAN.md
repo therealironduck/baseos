@@ -10,7 +10,7 @@ Step 2 is built: pairing, signed messages and health checks came with #6, and th
 
 Step 3 is built: farm program (#8), several servers next to each other (#9), stock rules (#10), pocket computer (#11). All screens got a new look in #12. All of this is tested in the emulator only, with a simulated ME Bridge. Try steps 2 and 3 in-game before real farms rely on them.
 
-Step 4 is designed, see "Next". Nothing of it is built yet.
+Step 4 is designed, see "Next". Its pull request 1 is built on the branch `feat/players`.
 
 To check in-game first, because the emulator cannot: how long the ME Bridge takes to list a large storage for a search, and whether that causes lag.
 
@@ -48,7 +48,7 @@ Decided with the user on 2027-01-02: what LOCK ALL and UNLOCK ALL do, locked com
 
 ### Pull requests
 
-1. **Players, roles and rooms.** `ACCESS` on the server's screen, admin password, pocket computers belong to a player, the server checks every command against the player's rights.
+1. **Players, roles and rooms.** Built. `ACCESS` on the server's screen, admin password, pocket computers belong to a player, the server checks every command against the player's rights.
 2. **Doors.** `door` and `detector` programs, LOCK ALL, who is where, unknown players.
 3. **Locked computers.** Controls are locked, and a request is approved on the player's pocket computer.
 4. **Commands on an admin's pocket computer.** `pair`, `update`, `rollback` and access changes, with a PIN.
@@ -64,11 +64,11 @@ Decided with the user on 2027-01-02: what LOCK ALL and UNLOCK ALL do, locked com
 
 ### Pocket computers
 - Each belongs to one player, chosen on the server. Once there is an admin, one without a player only shows the state of the base.
-- `src/server/relay.lua` checks the rights. Buttons a player may not use are shown disabled, with the reason.
+- `src/server/relay.lua` checks the rights. What a player may not change is shown without buttons, with the reason.
 
 ### Server screen
-- The lists stay visible, everything else needs the admin password. It locks again after 5 minutes without input, or with a button.
-- The password is set together with the first admin. Only a salted hash is stored. Forgotten: the owner of the Minecraft server deletes `data/access.tbl` in the computer's folder. Note it in README.md.
+- The lists stay visible, everything else needs the admin password. It locks again after 5 minutes without input, after a restart, or with a button. Ctrl+T does nothing while it is locked.
+- The password is set together with the first admin. Only a salted hash is stored. Forgotten: the owner of the Minecraft server deletes `data/access.tbl` in the computer's folder, see README.md. If the file is damaged instead, nobody has any rights.
 
 ### Doors
 - `door` is a device program with a player detector and one output. It opens while an allowed player is in range (3 blocks by default) and closes 2 seconds after the last one left.
@@ -87,7 +87,7 @@ Decided with the user on 2027-01-02: what LOCK ALL and UNLOCK ALL do, locked com
 - Locked computers show their state; controls and settings are locked. Somebody picks their name from the players with rights for this computer. Their pocket computer shows the request, with approve and refuse. The rights of that player apply until it locks again, after 5 minutes without input or from the pocket computer.
 - A computer can also be unlocked from a pocket computer without a request.
 - Without the server, a computer stays locked. Farms go on by their rules.
-- A locked computer ignores Ctrl+T. The boot loader does not need to change for that, `src/main.lua` can replace `os.pullEvent`.
+- A locked computer ignores Ctrl+T. `src/lib/lock.lua` does that already for the server. Only the moment before BaseOS starts stays open, because the boot loader does not know about it.
 
 ### PIN
 - One per player, 4 to 6 digits, needed for: access changes, `pair`, `forget`, `update`, `rollback`, UNLOCK ALL and devices marked as dangerous. Not for LOCK ALL, which has to be fast.
@@ -119,14 +119,14 @@ Decided with the user on 2027-01-01. Pull requests #8, #10 and #11.
 - `src/lib/panel.lua` draws a device's description and edits its settings, in any size. The device, the server and the pocket computer all use it.
 - Messages: the server sends `watch` to get a description and to hear about changes for 10 seconds, and `set` to change one setting. The device answers with `panel`. Every `hello` carries a short `state` for the lists. Devices only accept signed `watch` and `set`.
 - `src/lib/viewer.lua` and `src/lib/remote.lua` show one open device, on the server and on pocket computers.
-- Pocket computers ask the server for `overview` every 4 seconds: one status line and all farms. To control a farm, they send `relay` with a `watch` or `set` inside. The server checks the sender, signs the message for the farm and sends the farm's answers to every pocket computer that looked at it in the last 10 seconds. Roles from step 4 belong into `src/server/relay.lua`.
+- Pocket computers ask the server for `overview` every 4 seconds: one status line and all farms. To control a farm, they send `relay` with a `watch` or `set` inside. The server checks the sender, signs the message for the farm and sends the farm's answers to every pocket computer that looked at it in the last 10 seconds.
 
 ### Farm
 - One on/off signal or a pulse with configurable timing. Sides are configurable per device, can be inverted, and may belong to a Redstone Relay on a wired modem. No sequences.
 - Rule: several items, each with a start and a stop amount, combined with "any is low" or "all are low". No rule means always wanted. Free conditions (time, energy, other farms) come later, so the format must leave room for them.
 - A new farm starts switched off. After a restart it returns to its previous state.
 - The farm stores its own settings, and that copy is the only real one. Every other screen asks the farm to change them, with the same settings screen everywhere.
-- Until locked computers are built in step 4, anyone standing at a farm may use it.
+- Until locked computers are built (pull request 3 of step 4), anyone standing at a farm may use it.
 - Throughput: increases in a watched chest or drawer. Without one, the change of the AE2 stock, labelled as such. BaseOS never moves the items itself.
 
 ### Stock
@@ -140,7 +140,7 @@ Decided with the user on 2027-01-01. Pull requests #8, #10 and #11.
 ### Pocket computer
 - All commands go through the server, which makes revoking a pocket computer easy. No remote control while the server is down.
 - Home screen: one status line, then a menu. Farms is the first entry; Commands follows later, see below.
-- Farms: problems first, then by name. A farm opens with an on/off button and all its settings. Every paired pocket computer may control farms until step 4.
+- Farms: problems first, then by name. A farm opens with an on/off button and all its settings. The player's rights decide what can be changed.
 - An offline farm shows "not reachable". Commands are never stored for later.
 
 ### Shared UI

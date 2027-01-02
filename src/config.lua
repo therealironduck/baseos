@@ -11,6 +11,7 @@ local defaults = {
   update_secs = 240,    -- how long a device may take to update before it counts as failed
   stock_read_secs = 10, -- how often the storage computer reads the AE2 stock
   stock_secs = 120,     -- a farm does not trust amounts that are older than this
+  lock_secs = 300,      -- the server locks its screen after this long without input
   parallel_updates = 8, -- devices updating at the same time after the first group
 }
 

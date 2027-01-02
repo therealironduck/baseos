@@ -4,15 +4,18 @@
 --   switch  on or off
 --   number  with optional `min`, `max` and `unit`, and `whole` for whole numbers only
 --   text    with an optional `max` length
+--   secret  text that is never shown again, for passwords
 --   choice  with `options`, a list of { value, text }
 --   search  picks an item, by its ID or as { search = text }, which fills `query`:
 --           { text, searching, problem, items = { { id, name, count } }, more }
 --   action  a button, its value is always true
 --   heading only shows its `value`
--- A field with `disabled` cannot be used, and that text says why.
+-- A field with `disabled` cannot be used, and that text says why. `symbol` is shown instead
+-- of the value.
 local M = {}
 
 local MAX_TEXT = 30
+local MIN_SECRET, MAX_SECRET = 4, 50
 
 local function option(field, value)
   for _, entry in ipairs(field.options) do if entry[1] == value then return entry end end
@@ -50,6 +53,11 @@ function M.check(field, value)
     if value == "" then return nil, "must not be empty" end
     if #value > max then return nil, "must have at most " .. max .. " characters" end
     return value
+  elseif field.kind == "secret" then
+    if type(value) ~= "string" or value:find("%c") then return nil, "must be text" end
+    if #value < MIN_SECRET then return nil, "must have at least " .. MIN_SECRET .. " characters" end
+    if #value > MAX_SECRET then return nil, "must have at most " .. MAX_SECRET .. " characters" end
+    return value
   elseif field.kind == "choice" then
     if not option(field, value) then return nil, "is not available" end
     return value
@@ -70,6 +78,8 @@ end
 -- The value as people should read it.
 function M.show(field)
   if field.disabled then return field.disabled end
+  if field.symbol then return field.symbol end
+  if field.kind == "secret" then return "change" end
   if field.kind == "search" or field.kind == "action" or field.value == nil then return "" end
   if field.kind == "switch" then return field.value and "yes" or "no" end
   if field.kind == "number" then return ("%.14g"):format(field.value) .. (field.unit and " " .. field.unit or "") end

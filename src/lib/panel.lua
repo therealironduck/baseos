@@ -5,6 +5,7 @@
 --   info     list of { label, text, color }
 --   fields   list of settings, see lib/fields.lua, each with its `value`
 --   about    like info, for what rarely matters
+--   rights   what may be changed here, as { switch, settings }. Without it, everything
 -- Colors are names from ui.color.
 local fields = require("lib.fields")
 local ui = require("lib.ui")
@@ -20,6 +21,7 @@ end
 local function setting(self, field)
   if field.disabled then return ui.line(field.label, field.disabled, "dim", "dim") end
   if field.kind == "heading" then return ui.line(field.label, fields.show(field), "text", "dim") end
+  if self.readOnly then return ui.line(field.label, fields.show(field), "dim", "text") end
   local function edit() self:edit(field) end
   if field.kind == "switch" then
     return { action = edit, draw = function(x, y, width, background)
@@ -27,7 +29,7 @@ local function setting(self, field)
       ui.switch(x + width - 4, y, field.value, background)
     end }
   end
-  local symbol = ({ action = ">", search = "+" })[field.kind]
+  local symbol = field.symbol or ({ action = ">", search = "+" })[field.kind]
   return ui.line(field.label, symbol or fields.show(field), "text", "accent", edit)
 end
 
@@ -39,7 +41,7 @@ function M:edit(field)
   self.notice = nil
   if field.kind == "switch" then return self:set(field.id, not field.value) end
   if field.kind == "action" then return self:set(field.id, true) end
-  self.editing = { field = field, text = field.kind == "search" and "" or fields.show({ value = field.value }), view = {} }
+  self.editing = { field = field, text = (field.kind == "search" or field.kind == "secret") and "" or fields.show({ value = field.value }), view = {} }
 end
 
 function M:close() self.editing, self.cursorX = nil, nil end
@@ -67,15 +69,17 @@ end
 -- What the device does, with its switch.
 function M:status(description, width)
   local status, content = description.status, {}
-  local on = description.enabled
+  local on, rights = description.enabled, description.rights
+  local may = not rights or rights.switch
   content[1] = { draw = function(x, y, inner, background)
     ui.text(x, y, ui.DOT .. " " .. status.text, ui.color[status.color], background, inner)
-    if on == nil then return end
+    if on == nil or not may then return end
     local text = on and "TURN OFF" or "TURN ON"
     ui.button(self.areas, x + inner - #text - 2, y, text, function() self:set("enabled", not on) end,
       on and "warn" or "good", background)
   end }
   ui.paragraph(content, status.reason or "", "text", width)
+  if on ~= nil and not may then ui.paragraph(content, "You may not switch this farm", "dim", width) end
   return content
 end
 
@@ -87,6 +91,8 @@ function M:overview(description, width)
   if #content > 0 then ui.card(rows, content, status and ui.soft[status.color]) end
 
   local title, group = "SETTINGS", {}
+  self.readOnly = description.rights ~= nil and not description.rights.settings
+  if self.readOnly then ui.paragraph(group, "You may not change these", "dim", width) end
   local function finish()
     if #group == 0 then return end
     ui.heading(rows, title)
@@ -154,7 +160,8 @@ function M:editor(width)
   end
   content[1] = edge(true)
   content[2] = { draw = function(x, y, inner)
-    local visible = editing.text:sub(-math.max(1, inner - 3))
+    local shown = field.kind == "secret" and ("*"):rep(#editing.text) or editing.text
+    local visible = shown:sub(-math.max(1, inner - 3))
     ui.text(x, y, " " .. visible, nil, ui.color.raised, inner)
     self.cursorX, self.cursorY = x + 1 + #visible, y
   end }
