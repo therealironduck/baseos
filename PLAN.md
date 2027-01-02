@@ -8,7 +8,9 @@ Step 1 is built and confirmed in ATM10: installer, boot loader, updater with rol
 
 Step 2 is built: pairing, signed messages and health checks came with #6, and the release after it refuses unsigned messages. The user has not yet confirmed any of it in-game: run `update`, then pair every computer until the server lists none as `unpaired`.
 
-Step 3 is fully designed, see below. Pull requests 1 (#8) and 2 (#10) are merged, and so are several servers next to each other (#9). Pull request 3 is built on the branch `feat/pocket-control`. All of this is tested in the emulator only, with a simulated ME Bridge. Next: merge it, then try steps 2 and 3 in-game before real farms rely on them, and design step 4.
+Step 3 is built: farm program (#8), several servers next to each other (#9), stock rules (#10), pocket computer (#11). All screens got a new look in #12. All of this is tested in the emulator only, with a simulated ME Bridge. Try steps 2 and 3 in-game before real farms rely on them.
+
+Step 4 is designed, see "Next". Nothing of it is built yet.
 
 To check in-game first, because the emulator cannot: how long the ME Bridge takes to list a large storage for a search, and whether that causes lag.
 
@@ -40,17 +42,70 @@ Decided with the user on 2027-01-02: directly, so the rules also work while the 
 - **Changes:** every signed answer to `hello` contains the server's name and port. If the server is silent, the device looks for it with a `ping`, so it also finds a new port.
 - **Earlier releases** always use port 4210. Devices learn their server from the first signed answer after the update.
 
-## Next: step 3, generic farm client and pocket control
+## Next: step 4, players and access
 
-Decided with the user on 2027-01-01.
+Decided with the user on 2027-01-02: what LOCK ALL and UNLOCK ALL do, locked computers without a server, and what is remembered about players. The rest is a proposal.
 
 ### Pull requests
 
-1. **Shared UI and farm program.** Built. Settings, on/off, pulses, inverted outputs, Redstone Relays, monitor display. The server screen gets a clickable farm list next to its command line. Afterwards farms can be set up and switched at the farm and from the server.
-2. **Storage.** Built. `storage` program with the ME Bridge, stock rules, throughput. Afterwards farms start and stop by AE2 stock.
-3. **Pocket computer.** Built. Home screen and farm list. Afterwards every farm can be controlled from anywhere.
+1. **Players, roles and rooms.** `ACCESS` on the server's screen, admin password, pocket computers belong to a player, the server checks every command against the player's rights.
+2. **Doors.** `door` and `detector` programs, LOCK ALL, who is where, unknown players.
+3. **Locked computers.** Controls are locked, and a request is approved on the player's pocket computer.
+4. **Commands on an admin's pocket computer.** `pair`, `update`, `rollback` and access changes, with a PIN.
 
-Each one comes with emulator tests (`tests/run.sh`) and updates README.md. The pocket computer's Commands menu follows after these three.
+### Players, roles and rooms
+- The server stores them in `data/access.tbl`. A player is a Minecraft name, because that is what the detector returns.
+- Every device belongs to one room or to none. Rooms are only names, and not every room has a door.
+- A role is a name and a set of rights: **enter** (doors open), **switch** (turn farms on and off), **settings** (change everything else). It starts with `Guest` (enter), `Member` (enter, switch) and `Builder` (all three). Admins can change them.
+- A grant gives a player a role in one room or in all, optionally until a date. Several grants add up. Admins have every right everywhere, without a grant.
+- A device without a room is covered only by grants for all rooms.
+- Players on the list without a grant are known: they raise no alert, but may do nothing.
+- As long as there is no admin, nothing is locked and everything works as before. So the update locks nobody out.
+
+### Pocket computers
+- Each belongs to one player, chosen on the server. Once there is an admin, one without a player only shows the state of the base.
+- `src/server/relay.lua` checks the rights. Buttons a player may not use are shown disabled, with the reason.
+
+### Server screen
+- The lists stay visible, everything else needs the admin password. It locks again after 5 minutes without input, or with a button.
+- The password is set together with the first admin. Only a salted hash is stored. Forgotten: the owner of the Minecraft server deletes `data/access.tbl` in the computer's folder. Note it in README.md.
+
+### Doors
+- `door` is a device program with a player detector and one output. It opens while an allowed player is in range (3 blocks by default) and closes 2 seconds after the last one left.
+- The server sends every door its own list of allowed players, with expiry, signed. The door stores it and works without the server. Its report says which list it has, as with the stock key.
+- Without a detector, or if reading it fails, the door stays closed and raises an alert.
+- Players build a button or pressure plate on the inside, wired to the door and not through BaseOS. It therefore always works, also during LOCK ALL.
+- **LOCK ALL:** every door stays closed for everybody, admins included, until it is ended on an admin's pocket computer or the server. Doors remember it after a restart. The server repeats it until each door has confirmed, and lists the ones that have not. If the server fails during a lock, the doors stay closed until it is back.
+- **UNLOCK ALL:** ends LOCK ALL. The normal rights apply again; no door stands open for everybody.
+
+### Who is where
+- `detector` is a device program for rooms without a door, and for the whole base with a large range. Doors report players, too.
+- The server remembers where every known player is now, and when and where they were last seen. No history of visits.
+- A player who is not on the list raises an alert, and each of their visits is logged. Events that react to it follow in step 5.
+
+### Locked computers
+- Locked computers show their state; controls and settings are locked. Somebody picks their name from the players with rights for this computer. Their pocket computer shows the request, with approve and refuse. The rights of that player apply until it locks again, after 5 minutes without input or from the pocket computer.
+- A computer can also be unlocked from a pocket computer without a request.
+- Without the server, a computer stays locked. Farms go on by their rules.
+- A locked computer ignores Ctrl+T. The boot loader does not need to change for that, `src/main.lua` can replace `os.pullEvent`.
+
+### PIN
+- One per player, 4 to 6 digits, needed for: access changes, `pair`, `forget`, `update`, `rollback`, UNLOCK ALL and devices marked as dangerous. Not for LOCK ALL, which has to be fast.
+- Sent encrypted with the pocket computer's key, and only the server checks it. After 5 wrong ones, that pocket computer is blocked until an admin allows it again on the server.
+
+### Mod facts for this step
+
+Read from the source of AP 0.8.2a on 2027-01-02, not tested in-game.
+
+- ATM10 ships no configuration for AP's peripherals, so its defaults apply: unlimited range, all dimensions.
+- `getPlayersInRange(r)` checks a cube around the detector, through walls, in its own dimension only, and returns names. Use this one for doors.
+- **Never use `getPlayersInCubic` for doors:** with unlimited range it ignores the dimension, so a player at the same coordinates in the Nether counts as present.
+- `getOnlinePlayers()` lists everybody on the Minecraft server, so it says nothing about who is in the base.
+- `player_click` has the attachment name, UUID and name of the player. Every call to the detector waits for the next tick.
+
+## Step 3, generic farm client and pocket control (built)
+
+Decided with the user on 2027-01-01. Pull requests #8, #10 and #11.
 
 ### Installing
 - At the farm itself, the user only installs BaseOS and reads the pairing code. Everything else, including the first setup (name, output side, rule), also works from the server and from a pocket computer.
@@ -71,7 +126,7 @@ Each one comes with emulator tests (`tests/run.sh`) and updates README.md. The p
 - Rule: several items, each with a start and a stop amount, combined with "any is low" or "all are low". No rule means always wanted. Free conditions (time, energy, other farms) come later, so the format must leave room for them.
 - A new farm starts switched off. After a restart it returns to its previous state.
 - The farm stores its own settings, and that copy is the only real one. Every other screen asks the farm to change them, with the same settings screen everywhere.
-- Until step 4, anyone standing at a farm may use it.
+- Until locked computers are built in step 4, anyone standing at a farm may use it.
 - Throughput: increases in a watched chest or drawer. Without one, the change of the AE2 stock, labelled as such. BaseOS never moves the items itself.
 
 ### Stock
@@ -99,10 +154,10 @@ Each one comes with emulator tests (`tests/run.sh`) and updates README.md. The p
 ### Failures
 - If a farm cannot control its output, it shows an error and the server raises an alert. If only the watched chest is missing, it keeps running and shows a warning.
 
-### Later, not part of step 3
-- Commands on the pocket computer: the server's command line, including `pair` and `update`. Only on pocket computers marked with `admin <id>`, which works at the server only. A PIN follows with step 4.
+### Not part of step 3
+- Commands on the pocket computer: the server's command line, including `pair` and `update`. Part of step 4, for the pocket computers of admins, with a PIN.
 
-### Mod facts for this step
+### Mod facts for farms and stock
 
 Read from the source of AP 0.8.2a, CC 1.120.2 and AE2 19.2.20 on 2027-01-01, not tested in-game.
 
@@ -117,14 +172,12 @@ Read from the source of AP 0.8.2a, CC 1.120.2 and AE2 19.2.20 on 2027-01-01, not
 
 The order is a proposal.
 
-3. **Generic farm client and pocket control.** Redstone on until item X reaches amount Y, with everything configurable; both on/off switches; throughput; live status and control from the pocket computer. Includes reading AE2 through the ME Bridge. Designed in detail above.
-4. **Players and access.** Roles, rooms, guests with expiry, doors, lock all and unlock all, locked computers approved from the pocket computer, admin terminal.
 5. **Events, notifications, statistics, displays.** Lockdown and power saving, notification routing, smart glasses, chat, server room monitors.
 6. **Stock-based automation and special farms.** Later also crafting from the pocket computer and redundant reactor control.
 
 ## Setting up another computer
 
-- Clone the repository and check out the branch named above. Needed for tests and the bench: Python, `just`, tmux, and CraftOS-PC or Nix to fetch it, see README.md.
+- Clone the repository. Needed for tests and the bench: Python, `just`, tmux, and CraftOS-PC or Nix to fetch it, see README.md.
 - The test bench's computers and their pairings exist only on the computer they were created on. `just run` starts a fresh bench and replaces one that is already running, so check with `tmux has-session -t =baseos-bench` first.
 
 ## Small things noticed along the way

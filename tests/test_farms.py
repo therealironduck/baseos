@@ -126,6 +126,16 @@ def test_farm_controlled_from_the_server(net):
     assert "TURN" not in net.screen(0)
 
 
+@lambda test: farms(test, {FARM: "farm WitherSkeletonsNorthTower"})
+def test_long_names(net):
+    net.install()
+    shows(net, 0, "WitherSkeletonsNorth")
+    assert re.search(r"WitherSkeletons\w* +#1 ", net.screen(0)), net.screen(0)
+    net.click(0, "FARMS")
+    shows(net, 0, "SETUP")
+    assert re.search(r"WitherSk\w* +SETUP ", net.screen(0)), net.screen(0)
+
+
 @farms
 def test_fake_commands(net):
     net.install()
