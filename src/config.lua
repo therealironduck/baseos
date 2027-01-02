@@ -9,6 +9,8 @@ local defaults = {
   online_secs = 40,     -- a device counts as online this long after its last message
   missing_secs = 120,   -- a device raises an alert after being silent for this long
   update_secs = 240,    -- how long a device may take to update before it counts as failed
+  stock_read_secs = 10, -- how often the storage computer reads the AE2 stock
+  stock_secs = 120,     -- a farm does not trust amounts that are older than this
   parallel_updates = 8, -- devices updating at the same time after the first group
 }
 

@@ -11,10 +11,15 @@ local STRETCH = 500 -- makes trying out all codes slower
 local LONG = 1024
 local MAX_DEPTH = 10
 
-function M.newCode()
+-- A random key.
+function M.newKey()
   local seed = { os.epoch("utc"), os.clock(), os.getComputerID(), tostring({}) }
   for _ = 1, 8 do seed[#seed + 1] = math.random(0, 2 ^ 31 - 2) end
-  local hash, code = sha256.hex(table.concat(seed, " ")), {}
+  return sha256.hex(table.concat(seed, " "))
+end
+
+function M.newCode()
+  local hash, code = M.newKey(), {}
   for i = 1, CODE_LENGTH do
     local index = tonumber(hash:sub(i * 4 - 3, i * 4), 16) % #ALPHABET + 1
     code[i] = ALPHABET:sub(index, index)
@@ -77,6 +82,18 @@ function M.signer(key)
     return mac(encode(rest, 0))
   end
 end
+
+-- Encrypts a key for the owner of another one, or decrypts it again. `nonce` must never be
+-- used twice with the same `key`.
+function M.wrap(key, nonce, secret)
+  local pad = sha256.hmac(key)(("wrap %.0f"):format(nonce))
+  return (secret:gsub("()(%x)", function(at, digit)
+    return ("%x"):format(bit32.bxor(tonumber(digit, 16), tonumber(pad:sub(at, at), 16)))
+  end))
+end
+
+-- Tells keys shared by several devices apart without revealing them.
+function M.groupId(from, key) return from .. ":" .. sha256.hmac(key)("id"):sub(1, 8) end
 
 -- Lets the server check a typed code before it accepts it.
 function M.proof(key, id) return sha256.hmac(key)("pairing " .. id) end

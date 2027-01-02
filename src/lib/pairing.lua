@@ -37,6 +37,13 @@ end
 
 function M.proof() return proof end
 
+-- Decrypts a key that the server sent to this device.
+function M.unwrap(wrapped, nonce)
+  if not saved.key or type(wrapped) ~= "string" or not wrapped:find("^%x+$") or #wrapped ~= #saved.key
+    or type(nonce) ~= "number" then return nil end
+  return auth.wrap(saved.key, nonce, wrapped)
+end
+
 function M.code() return saved.code and auth.formatCode(saved.code) end
 
 return M

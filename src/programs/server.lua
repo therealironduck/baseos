@@ -11,6 +11,7 @@ local Console = require("server.console")
 local Health = require("server.health")
 local Remote = require("server.remote")
 local Rollout = require("server.rollout")
+local Stock = require("server.stock")
 
 local CHUNK = 16 * 1024
 local MAX_STRANGERS = 50
@@ -68,6 +69,10 @@ return function(ctx, device)
   local health = Health.new({
     now = rollout.now, config = config, log = log, rollout = rollout,
     isPaired = function(id) return deviceKeys[id] ~= nil end,
+  })
+
+  local stock = Stock.new({
+    path = fs.combine(dataDir, "stock.tbl"), now = rollout.now, devices = rollout.devices, keys = deviceKeys,
   })
 
   local remote = Remote.new({
@@ -168,7 +173,10 @@ return function(ctx, device)
     if ctx.trial then update = nil end
     save()
     os.queueEvent("baseos_status")
-    return { update = update, paired = true, server = identity() }
+    return {
+      update = update, paired = true, server = identity(),
+      stock = type(body.stock) == "string" and stock:offer(id, body.stock) or nil,
+    }
   end
 
   function handlers.manifest(_, body)
@@ -348,6 +356,7 @@ return function(ctx, device)
     if not id or not (rollout:forget(id) or deviceKeys[id] or strangers[id]) then error("unknown device", 0) end
     setKey(id, nil)
     dismiss(id)
+    stock:renew()
     return "Forgot " .. name
   end
 

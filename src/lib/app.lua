@@ -1,9 +1,13 @@
 -- Base of every device program: stores its settings, shows them on its own screen and
 -- lets the server show and change them too. A program only adds what is special about it:
 --   fields   its settings, see lib/fields.lua, with a `default`. `options` may be a
---            function, and `visible(app)` can hide a setting.
---   status   for programs that can be switched on and off, returns { text, color, reason }
---            plus `alert` if the server should raise one
+--            function, and `visible(app)` can hide a setting. get() and set(value) replace
+--            the normal storage. An entry with list(app) returns several settings, which
+--            may change at any time.
+--   status   returns { text, color, reason }, plus `alert` if the server should raise one
+--            and `rate` for a monitor. Programs with a status can be switched on and off,
+--   always   unless this is set
+--   stock    whether the device needs the key for the stock, see lib/group.lua
 --   info     more lines to show, a list of { label, text, color }
 local fields = require("lib.fields")
 local files = require("lib.files")
@@ -31,6 +35,8 @@ function M.new(ctx, device, program)
     path = fs.combine(ctx.base, "data", "settings.tbl"),
     label = device.label or ("Computer " .. os.getComputerID()),
   }, M)
+  self.switchable = program.status ~= nil and not program.always
+  self.link.stock = program.stock
   self.values = files.loadTable(self.path) or {}
   self.fields = { NAME }
   for _, field in ipairs(program.fields or {}) do self.fields[#self.fields + 1] = field end
@@ -39,6 +45,15 @@ function M.new(ctx, device, program)
   self.panel = Panel.new(function(id, value) return self:set(id, value) end)
   function self.link.summary() return self:summary() end
   return self
+end
+
+-- All settings there are at the moment.
+function M:allFields()
+  local all = {}
+  for _, field in ipairs(self.fields) do
+    for _, part in ipairs(field.list and field.list(self) or { field }) do all[#all + 1] = part end
+  end
+  return all
 end
 
 function M:get(id)
@@ -54,9 +69,14 @@ end
 function M:describeField(field)
   local options = field.options
   if type(options) == "function" then options = options() end
+  local value
+  if field.get then value = field.get() else value = self:get(field.id) end
+  if value == nil then value = field.default end
   return {
-    id = field.id, kind = field.kind, label = field.label, value = self:get(field.id),
-    options = options, min = field.min, max = field.max, unit = field.unit,
+    id = field.id, kind = field.kind, label = field.label,
+    value = value,
+    options = options, min = field.min, max = field.max, unit = field.unit, whole = field.whole,
+    title = field.title, disabled = field.disabled, query = field.query,
   }
 end
 
@@ -82,13 +102,16 @@ end
 
 -- The only way to change a setting. Returns what is wrong if it was refused.
 function M:set(id, value)
-  local field = id == "enabled" and self.program.status and ENABLED
-  for _, candidate in ipairs(self.fields) do if candidate.id == id then field = candidate end end
+  local field = id == "enabled" and self.switchable and ENABLED
+  for _, candidate in ipairs(self:allFields()) do if candidate.id == id then field = candidate end end
   if not field then return "This setting does not exist" end
+  if field.disabled then return field.label .. " " .. field.disabled end
   local checked, problem = fields.check(self:describeField(field), value)
   if checked == nil then return field.label .. " " .. problem end
-  local ok, err = pcall(self.store, self, id, checked)
+  local ok, err
+  if field.set then ok, err = pcall(field.set, checked) else ok, err = pcall(self.store, self, id, checked) end
   if not ok then return "Could not be saved: " .. tostring(err) end
+  if field.set and err then return err end
   if self.program.changed then self.program.changed(id) end
   os.queueEvent("baseos_status")
 end
@@ -96,8 +119,10 @@ end
 -- What the server needs for its lists. Sent with every report.
 function M:summary()
   local status = self.program.status and self.program.status()
+  local enabled
+  if self.switchable then enabled = self:get("enabled") end
   return {
-    farm = status ~= nil, enabled = status and self:get("enabled"),
+    farm = self.switchable, enabled = enabled,
     text = status and status.text, color = status and status.color, reason = status and status.reason,
     alert = status and status.alert,
   }
@@ -109,7 +134,7 @@ function M:describe()
   local status = self.program.status and self.program.status()
   if status then
     description.status = { text = status.text, color = status.color, reason = status.reason }
-    description.enabled = self:get("enabled")
+    if self.switchable then description.enabled = self:get("enabled") end
   end
   for _, entry in ipairs(self.program.info and self.program.info() or {}) do
     description.info[#description.info + 1] = entry
@@ -119,7 +144,7 @@ function M:describe()
   description.info[#description.info + 1] = { "Version", version }
   description.info[#description.info + 1] = { "Server", self.device.server and self.device.server.name or "?" }
   description.info[#description.info + 1] = { "ID", "#" .. os.getComputerID() }
-  for _, field in ipairs(self.fields) do
+  for _, field in ipairs(self:allFields()) do
     if not field.visible or field.visible(self) then
       description.fields[#description.fields + 1] = self:describeField(field)
     end
@@ -185,7 +210,10 @@ end
 
 -- Tells everybody who shows this device when something about it changed.
 function M:publish()
-  local summary = textutils.serialize(self:summary(), { compact = true })
+  -- Only what matters at once. Amounts in the reason change all the time and can wait for
+  -- the next normal report.
+  local state = self:summary()
+  local summary = textutils.serialize({ tostring(state.enabled), state.text, state.alert or "", self.label }, { compact = true })
   if summary ~= self.reported then
     self.reported = summary
     self.link.changed = true

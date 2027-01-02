@@ -2,6 +2,7 @@
 -- while the device's own program keeps running.
 local config = require("config")
 local files = require("lib.files")
+local group = require("lib.group")
 local net = require("lib.net")
 local pairing = require("lib.pairing")
 local releases = require("lib.releases")
@@ -107,11 +108,15 @@ function M.run(ctx, device, status)
       program = device.program, label = device.label, updates = device.updates,
       version = ctx.version, trial = ctx.trial, failed = ctx.failed, loader = ctx.loader,
       proof = pairing.proof(), state = status.summary and status.summary(),
+      stock = status.stock and group.id() or nil,
     }, 4, 1)
     status.connected, status.problem = answer ~= nil, err
     if answer then
       silent = 0
-      if trust == "signed" then remember(ctx, device, answer.server) end
+      if trust == "signed" then
+        remember(ctx, device, answer.server)
+        if status.stock and type(answer.stock) == "table" then group.receive(answer.stock) end
+      end
     else
       -- Not every time, because all servers hear it.
       if silent % 4 == 0 then findServer(ctx, device) end
